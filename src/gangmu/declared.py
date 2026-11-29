@@ -92,6 +92,8 @@ class Declaration:
               and not self.version_is_upstream):
             # a Renesas pack's own number belongs with Renesas's namespace
             base = f"pkg:generic/renesas-fsp/{_purl_name(self.name)}"
+        elif self.ecosystem == "renesas-smc":
+            base = f"pkg:generic/renesas/{_purl_name(self.name)}"
         elif self.ecosystem in ("conan", "bazel", "cargo"):
             base = f"pkg:{self.ecosystem}/{_purl_name(self.name)}"
         elif self.supplier == OPENHARMONY_SUPPLIER:

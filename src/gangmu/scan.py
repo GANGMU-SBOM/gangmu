@@ -179,11 +179,24 @@ def _scan(root: Path, rulebase: RuleBase, build_facts: Optional[BuildFacts],
     raw = _drop_shadowing_ancestors(raw)
     findings = resolve(raw, specificity)
     findings = _drop_nested_duplicates(findings)
+    if build_facts and build_facts.compiled:
+        findings, unbuilt = _drop_root_claims_of_unbuilt_copies(root, findings, rulebase,
+                                                                build_facts)
+        if unbuilt:
+            unbuilt_notes = [
+                f"{name} matched the whole tree by its functions, but every copy of it "
+                f"here ({where}) is outside the build, so it is not in this SBOM"
+                for name, where in unbuilt]
+        else:
+            unbuilt_notes = []
+    else:
+        unbuilt_notes = []
 
-    notes: List[str] = []
+    notes: List[str] = list(unbuilt_notes)
     if options.declared:
-        findings, notes = _apply_declarations(root, findings, rulebase,
+        findings, declared_notes = _apply_declarations(root, findings, rulebase,
                                               declarations, build_facts)
+        notes.extend(declared_notes)
 
     absorbed: List[Tuple[str, List[str], str]] = []
     if options.loose:
@@ -580,6 +593,12 @@ def _apply_declarations(root: Path, findings: List[Finding], rulebase: RuleBase,
                 and not build_facts.sources_under(decl.directory)):
             # Same test discovery applies to every other candidate.
             continue
+        if (decl.manifest_only and decl.ecosystem in ("renesas-fsp", "renesas-smc")
+                and build_facts and build_facts.compiled
+                and not build_facts.sources_under((root / decl.source).parent)):
+            # Another project's configuration in the same tree: the build in hand
+            # compiles nothing of that project, so it ships none of its selection.
+            continue
         if _is_sample_of_component(rel, findings):
             ignored += 1
             continue
@@ -730,7 +749,7 @@ def _spliced(cpe: Optional[str], version: Optional[str]) -> Optional[str]:
 
 def _declaration_summary(decl: Declaration) -> str:
     what = decl.name + (f" {decl.version}" if decl.version else "")
-    if decl.ecosystem == "renesas-fsp" and decl.description:
+    if decl.ecosystem in ("renesas-fsp", "renesas-smc") and decl.description:
         return decl.description
     if decl.ecosystem == "vendor-sdk":
         return (f"{decl.source} states {what}, released by {decl.supplier}; the "
@@ -835,12 +854,69 @@ def _explains(inner: Finding, outer: Finding) -> bool:
         return False
     if outer.version is None or inner.version == outer.version:
         return True
+    # A range voted from the functions an ancestor contains does not outweigh the
+    # release the component's own files state: lwIP's init.h says 2.2.0 while the
+    # repository root around it reads as 2.1.0~2.1.3 by its functions.
+    if ("~" in outer.version and inner.version and "~" not in inner.version
+            and outer.version_source == "functions"):
+        return True
     return inner.confidence >= outer.confidence
 
 
 def _hash_matched(finding: Finding) -> bool:
     return any(e.technique is Technique.HASH_COMPARISON
                for e in getattr(finding, "evidence", ()))
+
+
+def _drop_root_claims_of_unbuilt_copies(root: Path, findings: List[Finding],
+                                        rulebase: RuleBase, build_facts: BuildFacts):
+    """Drop a claim on the scan root that only an unbuilt copy of the component makes.
+
+    Function containment at the root counts every file in the tree. With build facts,
+    the directory a component's markers name is dropped when nothing in it is compiled,
+    so a copy the build leaves out (lwIP in a repository whose demo builds FreeRTOS+TCP)
+    left only the root's claim, and the SBOM reported it as shipped. Where every copy
+    the rule's markers locate is outside the build, the root's claim is that copy's.
+    """
+    from .match.engine import flat_prefix
+    rules = {r.id: r for r in rulebase}
+    kept: List[Finding] = []
+    dropped: List[Tuple[str, str]] = []
+    for finding in findings:
+        rule = rules.get(finding.rule_id)
+        if (finding.directory not in (".", "") or finding.version_source != "functions"
+                or rule is None or _hash_matched(finding)):
+            kept.append(finding)
+            continue
+        copies = _marker_copies(root, rule, flat_prefix(rule))
+        if copies and not any(build_facts.sources_under(c) for c in copies):
+            shown = ", ".join(c.relative_to(root).as_posix() for c in copies[:3])
+            dropped.append((finding.upstream_name, shown))
+            continue
+        kept.append(finding)
+    return kept, dropped
+
+
+def _marker_copies(root: Path, rule: Rule, prefix: Optional[str]) -> List[Path]:
+    """Directories holding all of *rule*'s marker files (or, for a flattened copy,
+    the markers without the rule's ``src/``)."""
+    markers = [m.strip("/") for m in rule.marker_files if m.strip("/")]
+    if not markers:
+        return []
+    sets = [markers]
+    if prefix and all(m.startswith(prefix + "/") for m in markers):
+        sets.append([m[len(prefix) + 1:] for m in markers])
+    found: List[Path] = []
+    for marker_set in sets:
+        head = marker_set[0]
+        for hit in root.rglob(head.rpartition("/")[2]):
+            if not hit.as_posix().endswith("/" + head):
+                continue
+            base = Path(hit.as_posix()[:-len(head) - 1])
+            if base != root and all((base / m).is_file() for m in marker_set) \
+                    and not any(base == f or f in base.parents for f in found):
+                found.append(base)
+    return found
 
 
 def _drop_shadowing_ancestors(candidates: List[Finding]) -> List[Finding]:

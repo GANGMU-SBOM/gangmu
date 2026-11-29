@@ -84,12 +84,13 @@ def _walk(root: Path, max_depth: int = _MAX_DEPTH,
 def read_build_ecosystems(root: Path) -> List[Declaration]:
     from .declared_deps import read_dependency_files
     from .declared_packs import read_vendor_packages
-    from .declared_renesas import read_renesas_fsp
+    from .declared_renesas import read_renesas_fsp, read_smart_configurator
     from .declared_rootfs import read_rootfs_packages
     root = Path(root).resolve()
     return (read_yocto(root) + read_platformio(root) + read_conan(root)
             + read_bazel(root) + read_dependency_files(root)
             + read_vendor_packages(root) + read_renesas_fsp(root)
+            + read_smart_configurator(root)
             + read_rootfs_packages(root))
 
 

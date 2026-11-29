@@ -196,3 +196,98 @@ def _pack(vendor: str, group: str, subgroup: str) -> Optional[Pack]:
         if v == kv and g == kg and s.startswith(ks):
             return pack
     return None
+
+
+# ------------------------------------------------------------ Smart Configurator (RX, RL78)
+
+ECOSYSTEM_RENESAS_SMC = "renesas-smc"
+SMC_GENERATED = "smc_gen"
+
+# FIT modules that wrap another supplier's product: (display name, supplier).
+_WRAPPED = {
+    "r_emwin_rx": ("SEGGER emWin", "SEGGER Microcontroller GmbH"),
+}
+
+
+def read_smart_configurator(root: Path) -> List[Declaration]:
+    """The FIT modules (and other software components) a ``*.scfg`` selects.
+
+    Smart Configurator, the RX and RL78 counterpart of the FSP configurator, keeps
+    the selected modules in the project's ``.scfg``, each with its release
+    (``<component display="r_bsp" version="5.52">``), and generates their sources
+    into ``src/smc_gen/<module>``. A project that links its sources in from elsewhere
+    (Renesas's own kits do, through ``.project`` path variables) has the generated
+    tree where that link points.
+    """
+    root = Path(root).resolve()
+    out: List[Declaration] = []
+    for here, files in _walk(root, 8):
+        for name in sorted(f for f in files if f.endswith(".scfg")):
+            out.extend(_read_scfg(root, here, here / name))
+    return out
+
+
+def _smc_dirs(project: Path) -> List[Path]:
+    """Where this project's generated Smart Configurator sources are."""
+    from .build.projects import _eclipse_location
+    found = [project / "src" / SMC_GENERATED]
+    dot_project = project / ".project"
+    if dot_project.is_file():
+        try:
+            tree = ElementTree.fromstring(_read(dot_project))
+        except (ElementTree.ParseError, OSError):
+            tree = None
+        if tree is not None:
+            variables = {(v.findtext("name") or "").strip(): (v.findtext("value") or "").strip()
+                         for v in tree.iter("variable")}
+            for link in tree.iter("link"):
+                location = link.findtext("location") or link.findtext("locationURI") or ""
+                if not location.rstrip("/").endswith(SMC_GENERATED):
+                    continue
+                path = _eclipse_location(location, project, variables)
+                if path is not None:
+                    found.append(path)
+    seen: List[Path] = []
+    for path in found:
+        try:
+            path = path.resolve()
+        except OSError:
+            continue
+        if path.is_dir() and path not in seen:
+            seen.append(path)
+    return seen
+
+
+def _read_scfg(root: Path, project: Path, path: Path) -> List[Declaration]:
+    try:
+        tree = ElementTree.fromstring(_read(path))
+    except (ElementTree.ParseError, OSError):
+        return []
+    if tree.tag != "smc":
+        return []
+    rel = path.relative_to(root).as_posix()
+    generated = _smc_dirs(project)
+    out: Dict[str, Declaration] = {}
+    for comp in tree.iter("component"):
+        module = (comp.get("display") or "").strip()
+        version = (comp.get("version") or "").strip() or None
+        if not module or module in out:
+            continue
+        where = next((g / module for g in generated if (g / module).is_dir()), None)
+        wrapped = _WRAPPED.get(module)
+        if wrapped:
+            name, supplier = wrapped
+            what = (f"{name} through Renesas's {module} module {version or ''}".rstrip()
+                    + "; the version is the module's, which names the "
+                      f"{name} release it carries but is not that release's own number")
+        else:
+            name, supplier = module, SUPPLIER_RENESAS
+            what = f"Renesas FIT module {module}" + (f" {version}" if version else "")
+        out[module] = Declaration(
+            ecosystem=ECOSYSTEM_RENESAS_SMC, name=name, directory=where or project,
+            source=rel, version=version, version_is_upstream=False,
+            supplier=supplier, display_name=name if wrapped else module,
+            manifest_only=where is None,
+            description=(f"Smart Configurator {rel} selects {what}"
+                         + ("" if where else "; its sources are not generated in this tree")))
+    return list(out.values())

@@ -149,3 +149,68 @@ def test_a_scan_reports_fsp_and_claims_its_drivers(tmp_path):
     assert not any(u.directory.startswith("ra/fsp") for u in result.unknown)
     lfs = [f for f in result.findings if f.upstream_name == "littlefs"]
     assert len(lfs) == 1 and lfs[0].cpe is None       # a pack number gets no upstream CPE
+
+
+# ------------------------------------------------------------ Smart Configurator
+
+SCFG = """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<smc>
+<general version="2.0.0.0"><platform id="R5F572NNHxFB"/></general>
+<tool id="SWComponent">
+<configuration>
+<component display="r_bsp" id="r_bsp5.52" version="5.52"/>
+<component display="r_sci_rx" id="r_sci_rx3.40" version="3.40"/>
+<component display="r_emwin_rx" id="r_emwin_rx6.22.1.00" version="6.22.1.00"/>
+<component display="r_bsp" id="r_bsp5.52" version="5.52"/>
+</configuration>
+</tool>
+</smc>
+"""
+
+
+def test_smart_configurator_modules_are_read_where_they_are_generated(tmp_path):
+    from gangmu.declared_renesas import read_smart_configurator
+    project = tmp_path / "e2studio" / "demo"
+    _write(project / "demo.scfg", SCFG)
+    _write(project / "src/smc_gen/r_bsp/mcu/all/r_bsp_common.c")
+    found = {d.name: d for d in read_smart_configurator(tmp_path)}
+    assert set(found) == {"r_bsp", "r_sci_rx", "SEGGER emWin"}
+    bsp = found["r_bsp"]
+    assert (bsp.version, bsp.manifest_only, bsp.supplier) == \
+        ("5.52", False, "Renesas Electronics Corporation")
+    assert bsp.directory == (project / "src/smc_gen/r_bsp").resolve()
+    assert bsp.purl == "pkg:generic/renesas/r_bsp@5.52"
+    assert found["r_sci_rx"].manifest_only                # selected, not generated here
+    emwin = found["SEGGER emWin"]
+    assert emwin.supplier == "SEGGER Microcontroller GmbH" and emwin.version == "6.22.1.00"
+    assert not emwin.version_is_upstream and "r_emwin_rx" in emwin.description
+
+
+def test_smart_configurator_sources_linked_from_outside_the_project_are_found(tmp_path):
+    from gangmu.declared_renesas import read_smart_configurator
+    project = tmp_path / "projects" / "e2studio" / "demo"
+    _write(project / "demo.scfg", SCFG)
+    _write(project / ".project", """<projectDescription><linkedResources>
+      <link><name>src/smc_gen</name><type>2</type>
+        <locationURI>BOARD_ROOT/demo/src/smc_gen</locationURI></link>
+      </linkedResources><variableList>
+      <variable><name>BOARD_ROOT</name><value>$%7BPARENT-2-PROJECT_LOC%7D/boards</value></variable>
+      </variableList></projectDescription>""")
+    _write(tmp_path / "projects/boards/demo/src/smc_gen/r_sci_rx/r_sci_rx.c")
+    found = {d.name: d for d in read_smart_configurator(tmp_path)}
+    assert found["r_sci_rx"].directory == \
+        (tmp_path / "projects/boards/demo/src/smc_gen/r_sci_rx").resolve()
+    assert not found["r_sci_rx"].manifest_only
+
+
+def test_a_scan_reports_fit_modules_instead_of_unknown_code(tmp_path):
+    project = tmp_path / "demo"
+    _write(project / "demo.scfg", SCFG)
+    for module in ("r_bsp", "r_sci_rx"):
+        _write(project / f"src/smc_gen/{module}/{module}.c",
+               "/* Copyright (C) Renesas Electronics Corporation */\nint " + module + ";\n")
+    result = scan(tmp_path, load_rules(RULES), options=ScanOptions(loose=False))
+    names = {(f.upstream_name, f.version, f.directory) for f in result.findings}
+    assert ("r_bsp", "5.52", "demo/src/smc_gen/r_bsp") in names
+    assert ("r_sci_rx", "3.40", "demo/src/smc_gen/r_sci_rx") in names
+    assert not any(u.directory.startswith("demo/src/smc_gen") for u in result.unknown)
