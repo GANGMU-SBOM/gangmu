@@ -590,6 +590,8 @@ def _apply_declarations(root: Path, findings: List[Finding], rulebase: RuleBase,
             locator=decl.source,
         )
         existing = None if decl.manifest_only else by_dir.get(rel)
+        if existing is None and not decl.manifest_only:
+            existing = _identified_inside(rel, decl, findings)
         if existing is not None and _same_component(existing, decl):
             existing.evidence.append(evidence)
             _take_dependencies(existing, decl)
@@ -655,6 +657,23 @@ def _is_sample_of_component(rel: str, findings: List[Finding]) -> bool:
     return False
 
 
+def _identified_inside(rel: str, decl: Declaration,
+                       findings: List[Finding]) -> Optional[Finding]:
+    """The one finding of this component below the declared directory.
+
+    A configurator declares where it copies a component (``ra/arm/CMSIS_6``) and the
+    rule identifies the component at the directory its markers are in
+    (``ra/arm/CMSIS_6/CMSIS/Core/Include``). They are one component, not two. Only
+    an unambiguous single match counts.
+    """
+    if rel in (".", ""):
+        return None
+    prefix = rel.rstrip("/") + "/"
+    inside = [f for f in findings
+              if f.directory.startswith(prefix) and _same_component(f, decl)]
+    return inside[0] if len(inside) == 1 else None
+
+
 def _take_dependencies(finding: Finding, decl: Declaration) -> None:
     if decl.component and not finding.component_name:
         finding.component_name = decl.component
@@ -711,6 +730,8 @@ def _spliced(cpe: Optional[str], version: Optional[str]) -> Optional[str]:
 
 def _declaration_summary(decl: Declaration) -> str:
     what = decl.name + (f" {decl.version}" if decl.version else "")
+    if decl.ecosystem == "renesas-fsp" and decl.description:
+        return decl.description
     if decl.ecosystem == "vendor-sdk":
         return (f"{decl.source} states {what}, released by {decl.supplier}; the "
                 "vendor's own HAL and drivers in this tree belong to this release")
