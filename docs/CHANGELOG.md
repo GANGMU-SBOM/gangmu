@@ -2,6 +2,11 @@
 
 这里记录各版本新增的能力和当时的评测结果，按版本倒序。当前能力总览见 [README](../README.md)，各家国产生态的覆盖见 [CHINA.md](CHINA.md)。
 
+## Unreleased
+* **修复：e2 studio（以及其他 Eclipse CDT 工程）通过路径变量链接的源文件现在能找到。** `.project` 的 `<variableList>` 里定义的变量（值是 URL 编码的，可以互相引用，如 `$%7BPARENT-5-PROJECT_LOC%7D/vendors`）会被展开；`PROJECT_LOC`、`PARENT_LOC`、`PARENT-n-<变量>` 都能用。以前这些链接被当作工程目录下的相对路径，全部找不到：瑞萨 RX72N Envision Kit 的 `aws_demos` 工程用 `--project` 扫描时，313 个源文件里有 295 个“不存在”，只识别 11 个组件；现在 490 个源文件里只有 2 个缺失（检出时缺的子模块），识别 27 个。工程外定义的工作区变量无法知道，相关链接会在备注里列出。
+* **新增：瑞萨 FSP（RA 系列）作为组件，并读取 FSP 配置 `configuration.xml`。** FSP 的版本取自 `ra/fsp/inc/fsp_version.h`，没有生成代码时取自配置里的 `#FSPVersion#`；FSP 报告在 `ra/fsp`，其下的驱动、BSP 和中间件移植不再作为几十个“未知”代码出现（EK-RA6M4 生成后的工程里 56 个 → 0 个）。配置里选中的第三方组件（CMSIS、Mbed TLS、littlefs、FreeRTOS、FreeRTOS-Plus-TCP、ThreadX、NetX Duo、FileX、USBX）也会报告：版本号写的是瑞萨的**包版本**，只有已知与上游版本一致的包才当作上游版本；`Arm.LittleFS 2.2.1+renesas.1` 包里实际是 littlefs 2.9，所以按包版本报告，不给上游 CPE。生成了源码时，以代码识别出的版本为准，配置作为证据附上。没有生成代码的 EK-RA6M4 示例工程以前识别 0 个组件，现在 4 个（FSP 6.6.0、CMSIS 6.1.0、Mbed TLS 3.6.6、littlefs 包 2.2.1）。
+* 声明的组件目录下恰好有一个同名的识别结果时（配置器把 CMSIS 复制到 `ra/arm/CMSIS_6`，规则在 `ra/arm/CMSIS_6/CMSIS/Core/Include` 识别出它），两者合并为一个组件。
+
 ## 0.23.0
 * **新增：扫描 zip、tar 里的固件。** 厂商常把固件放在 zip 里发布（Netgear R7000 的下载包里是 `.chk` 镜像和发布说明），或放在 tar 里（OpenWrt sysupgrade）。像固件的成员（后缀是 Flash 镜像后缀，或开头是文件系统、ramdisk 的魔数）会被取出，像其他镜像一样扫描；项目树里装源码或文档的压缩包不动。成员路径只按安全的单级组件写出，大小和成员数都有上限。
 * **新增：从内核模块读内核版本。** 内核模块记录着它所针对的内核版本（`vermagic=2.6.36.4brcmarm+ ...`），内核拒绝加载版本不符的模块，所以根文件系统里的模块能说明运行它们的是哪个内核；内核镜像加密了或解不开时也一样。每个版本报一个 Linux 内核组件，位置是模块最多的那个目录。

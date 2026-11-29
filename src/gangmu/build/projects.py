@@ -24,15 +24,12 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Set
+from urllib.parse import unquote
 
 from .compile_db import CompileDB, CompileEntry
 
 # IAR and Keil both use $VAR$ / %VAR% style placeholders for well-known roots.
 _IAR_VAR = re.compile(r"\$([A-Za-z_][A-Za-z0-9_]*)\$")
-# Eclipse/CCS writes linked-resource locations relative to the project with
-# PARENT-<n>-PROJECT_LOC. Vendor SDKs are almost always linked in this way, so a
-# parser that skipped these would lose the entire SDK from the SBOM.
-_ECLIPSE_PARENT = re.compile(r"^PARENT-(\d+)-PROJECT_LOC/?(.*)$")
 _SOURCE_SUFFIXES = {".c", ".cc", ".cpp", ".cxx", ".s", ".asm"}
 
 
@@ -183,24 +180,28 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
     dot_project = project_dir / ".project"
     if dot_project.is_file():
         try:
-            for link in ET.parse(dot_project).getroot().iter("link"):
+            tree = ET.parse(dot_project).getroot()
+            variables = {(v.findtext("name") or "").strip(): (v.findtext("value") or "").strip()
+                         for v in tree.iter("variable")}
+            unresolved: Set[str] = set()
+            for link in tree.iter("link"):
                 location = link.findtext("location") or link.findtext("locationURI")
                 if not location:
                     continue
-                text = location.strip()
-                parent = _ECLIPSE_PARENT.match(text)
-                if parent:
-                    base = project_dir
-                    for _ in range(int(parent.group(1))):
-                        base = base.parent
-                    text = str(base / parent.group(2))
-                elif text.startswith("file:"):
-                    text = "/" + text[5:].lstrip("/")
-                resolved = _resolve(text, project_dir, {})
+                resolved = _eclipse_location(location, project_dir, variables)
+                if resolved is None:
+                    if not location.strip().startswith("virtual:"):
+                        unresolved.add(location.strip().split("/", 1)[0])
+                    continue
+                resolved = _resolve(str(resolved), project_dir, {})
                 if resolved and resolved.is_dir():
                     roots.append(resolved)
                 elif resolved and resolved.suffix.lower() in _SOURCE_SUFFIXES:
                     out.sources.append(resolved)
+            if unresolved:
+                out.notes.append(
+                    "linked resources under undefined path variable(s) were left out: "
+                    + ", ".join(sorted(unresolved)))
         except ET.ParseError as exc:
             out.notes.append(f".project is not valid XML: {exc}")
 
@@ -240,6 +241,76 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
                 seen.add(resolved)
                 out.sources.append(resolved)
     return out
+
+
+# Eclipse CDT (CCS, e2 studio, MCUXpresso, STM32CubeIDE) writes linked-resource
+# locations relative to the project with PARENT-<n>-PROJECT_LOC or through path
+# variables. Vendor SDKs are almost always linked in this way, so a parser that
+# skipped these would lose the entire SDK from the SBOM.
+_ECLIPSE_REF = re.compile(r"\$\{([^}]+)\}")
+_ECLIPSE_PARENT_VAR = re.compile(r"^PARENT-(\d+)-(.+)$")
+
+
+def _eclipse_location(raw: str, project_dir: Path, variables: Dict[str, str],
+                      depth: int = 0) -> Optional[Path]:
+    """A linked resource's location as a path, or None when it cannot be known.
+
+    Eclipse writes ``<location>`` as a path and ``<locationURI>`` as a URI whose first
+    segment may name a path variable: ``AWS_ROOT/libraries/x.c``. A variable is
+    defined in the ``.project``'s ``<variableList>``, its value URL-encoded and
+    built from other variables (``$%7BPARENT-5-PROJECT_LOC%7D/vendors``). The
+    built-in ``PROJECT_LOC`` and ``PARENT_LOC`` are the project's directory and its
+    parent; ``PARENT-<n>-<VAR>`` is ``<VAR>`` with *n* directories taken off. A
+    workspace variable defined outside the project cannot be known here.
+    """
+    if depth > 16:
+        return None                       # a cycle of variables
+    text = unquote(raw.strip()).replace("\\", "/")
+    if not text or text.startswith("virtual:"):
+        return None
+    if text.startswith("file:"):
+        return Path("/" + text[5:].lstrip("/"))
+
+    def var(name: str) -> Optional[Path]:
+        name = name.strip()
+        if name == "PROJECT_LOC":
+            return project_dir
+        if name == "PARENT_LOC":
+            return project_dir.parent
+        parent = _ECLIPSE_PARENT_VAR.match(name)
+        if parent:
+            base = var(parent.group(2))
+            if base is None:
+                return None
+            for _ in range(int(parent.group(1))):
+                base = base.parent
+            return base
+        if name in variables:
+            return _eclipse_location(variables[name], project_dir, variables, depth + 1)
+        return None
+
+    missing = False
+
+    def expand(match: re.Match) -> str:
+        nonlocal missing
+        found = var(match.group(1))
+        if found is None:
+            missing = True
+            return match.group(0)
+        return found.as_posix()
+
+    text = _ECLIPSE_REF.sub(expand, text)
+    if missing:
+        return None
+    if Path(text).is_absolute():
+        return Path(text)
+    head, _, rest = text.partition("/")
+    base = var(head)
+    if base is not None:
+        return base / rest if rest else base
+    if head in variables or _ECLIPSE_PARENT_VAR.match(head) or head.isupper():
+        return None                       # a variable, but not one defined here
+    return project_dir / text
 
 
 PARSERS: Dict[str, Callable[..., ProjectParse]] = {
