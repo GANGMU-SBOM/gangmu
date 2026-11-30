@@ -2,6 +2,14 @@
 
 这里记录各版本新增的能力和当时的评测结果，按版本倒序。当前能力总览见 [README](../README.md)，各家国产生态的覆盖见 [CHINA.md](CHINA.md)。
 
+## Unreleased
+* **新增：汽车、航空航天、工业的工具链。**
+  * Green Hills MULTI：`--project xxx.gpj` 读顶层工作区和各子工程（`[Program]`、`[Library]`），按 `:sourceDir=` 定位文件，编译器自带的文件不算。ThreadX 官方的 Green Hills 工作区读出 578 个源文件。
+  * AUTOSAR 基础软件：自动读取各家模块描述（`*.arxml` 里的 `BSW-IMPLEMENTATION`）中的模块、软件版本、厂商、AUTOSAR 版本，以及 EB tresos 模块插件（`plugin.xml`）和 Vector DaVinci 工程（`*.dpa`）记录的 MICROSAR 交付包；同一模块版本只报告一次，优先报告源码所在位置。在 Vector MICROSAR 上读出 Can 6.06.02、WdgM 6.00.01，在 TI 的 MCAL 上读出 25 个模块。
+  * Wind River Workbench：从 `.wrproject` 读出目标 VxWorks 版本，带 NVD 的 CPE；翼辉 SylixOS：基础工程里的内核按 `k_kernel.h` 的版本宏报告（如 1.8.3）。
+  * 英飞凌 AURIX Development Studio / TASKING、Wind River、SylixOS RealEvo、Vitis、CrossCore Embedded Studio 都是 Eclipse CDT 工程，现有解析器直接可用（AURIX 示例：204 个源文件，按配置排除 79 个）。
+* **文档：** [docs/IDE.md](IDE.md) 和 README 增加汽车、航空航天、工业一节。
+
 ## 0.26.0
 * **新增：更多 IDE 工程可以用 `--project` 读出实际编译的文件。** 都是在国内芯片厂商 SDK 里常见、以前读不了的格式：
   * 平头哥剑池 CDK（`.cdkproj`，玄铁 RISC-V、全志等）；
