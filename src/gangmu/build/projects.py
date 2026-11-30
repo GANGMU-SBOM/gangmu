@@ -612,6 +612,77 @@ def parse_atmel_cproj(path: Path, configuration: Optional[str] = None) -> Projec
     return out
 
 
+
+# Green Hills assembly suffixes beside the usual ones (MIPS, PowerPC, Arm, V850/RH850).
+_GHS_SOURCE_SUFFIXES = _SOURCE_SUFFIXES | {".mip", ".ppc", ".arm", ".800", ".850", ".asm"}
+_GHS_ITEM = re.compile(r"^(?P<name>\S(?:.*?\S)?)\s*(?:\[(?P<type>[^\]]+)\])?\s*$")
+
+
+def parse_ghs_gpj(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """Green Hills MULTI ``.gpj`` (gbuild).
+
+    A line names a file or a sub-project (``tx.gpj [Library]``), optionally with its
+    type in brackets; a line starting with ``-`` or ``:`` is an option, and an
+    indented line an option of the item above. ``:sourceDir=`` sets the directory a
+    project's file names are relative to. Sub-projects are read in turn.
+    """
+    path = Path(path)
+    out = ProjectParse(kind="ghs", project=path, configuration=configuration)
+    seen: Set[Path] = set()
+
+    def read(gpj: Path, depth: int) -> None:
+        gpj = gpj.resolve()
+        if gpj in seen or depth > 8:
+            return
+        seen.add(gpj)
+        try:
+            lines = gpj.read_text(errors="replace").splitlines()
+        except OSError:
+            out.notes.append(f"sub-project {gpj.name} is not on disk")
+            return
+        source_dir = gpj.parent
+        macros: Dict[str, str] = {}
+        for raw in lines:
+            line = raw.rstrip()
+            text = line.strip()
+            if not text or text.startswith("#"):
+                continue
+            if text.startswith("macro "):
+                key, _, value = text[6:].partition("=")
+                macros[key.strip()] = value.strip()
+                continue
+            if line[:1] in (" ", "\t") or text[0] in "-:" or text.startswith("primaryTarget"):
+                if text.startswith(":sourceDir="):
+                    directory = _ghs_expand(text.split("=", 1)[1].strip(), macros)
+                    if directory is not None:
+                        source_dir = (gpj.parent / directory).resolve()
+                continue
+            m = _GHS_ITEM.match(text)
+            if not m:
+                continue
+            name = _ghs_expand(m.group("name"), macros)
+            kind = (m.group("type") or "").strip().lower()
+            if name is None or kind in ("text", "doc", "reference"):
+                continue
+            target = source_dir / name.replace("\\", "/")
+            if target.suffix.lower() == ".gpj":
+                read(target, depth + 1)
+            elif target.suffix.lower() in _GHS_SOURCE_SUFFIXES:
+                out.sources.append(target.resolve())
+
+    read(path, 0)
+    return out
+
+
+def _ghs_expand(text: str, macros: Dict[str, str]) -> Optional[str]:
+    """``$NAME``, ``${NAME}`` and ``$(NAME)`` from the project's ``macro`` lines; None
+    when one is undefined here (a tools path, an environment variable)."""
+    def sub(m: re.Match) -> str:
+        return macros.get(m.group(1) or m.group(2) or m.group(3), m.group(0))
+    out = re.sub(r"\$\{(\w+)\}|\$\((\w+)\)|\$(\w+)", sub, text)
+    return None if "$" in out else out
+
+
 PARSERS: Dict[str, Callable[..., ProjectParse]] = {
     ".ewp": parse_iar_ewp,
     ".uvprojx": parse_keil_uvprojx,
@@ -623,6 +694,7 @@ PARSERS: Dict[str, Callable[..., ProjectParse]] = {
     ".emproject": parse_emproject,
     ".mtpj": parse_cs_plus,
     ".cproj": parse_atmel_cproj,          # Microchip / Atmel Studio
+    ".gpj": parse_ghs_gpj,                # Green Hills MULTI
     "configurations.xml": parse_mplabx,   # MPLAB X: nbproject/configurations.xml
     ".uvmpw": parse_workspace,
     ".eww": parse_workspace,
@@ -659,13 +731,13 @@ def _parse_project(path: Path, configuration: Optional[str] = None) -> ProjectPa
         if (path / "nbproject" / "configurations.xml").is_file():
             return parse_mplabx(path, configuration)
         for suffix in (".uvmpw", ".eww", ".ewp", ".uvprojx", ".uvproj", ".cdkproj",
-                       ".emProject", ".mtpj", ".cproj"):
+                       ".emProject", ".mtpj", ".cproj", ".gpj"):
             found = sorted(path.glob(f"*{suffix}"))
             if found:
                 return PARSERS[suffix.lower()](found[0], configuration)
         raise ValueError(f"no IDE project found in {path} (looked for Eclipse CDT, Keil, "
-                         "IAR, CDK, SEGGER Embedded Studio, CS+, MPLAB X and Microchip "
-                         "Studio projects)")
+                         "IAR, CDK, SEGGER Embedded Studio, CS+, MPLAB X, Microchip "
+                         "Studio and Green Hills projects)")
     # ``.cproject`` and ``.project`` are dot-files, so they have no suffix.
     parser = PARSERS.get(path.name.lower()) or PARSERS.get(path.suffix.lower())
     if parser is None:

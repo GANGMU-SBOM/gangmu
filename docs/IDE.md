@@ -51,6 +51,19 @@ gangmu scan <源码树根目录> --project <工程文件或目录> [--configurat
 
 配置工具声明的组件，源码不在树里时只按声明报告（标明“sources are not generated in this tree”）；源码在树里时，以规则从代码里识别出的版本为准，声明作为证据附上。用 `--project` 时，只报告这次构建所属工程的声明。
 
+## 汽车、航空航天、工业等行业的工具链
+
+| 行业 | IDE / 工具 | 用法 | 读出什么 |
+|---|---|---|---|
+| 汽车、医疗、航空 | Green Hills MULTI | `--project xxx.gpj`（顶层工作区或单个工程） | 逐层读取子工程（`[Program]`、`[Library]`），按 `:sourceDir=` 定位文件；编译器自带的文件（`$__TOOLS_PATH` 等未定义的宏）不算 |
+| 汽车（英飞凌 AURIX） | AURIX Development Studio、TASKING（Eclipse 系） | `--project <工程目录>` | 同 Eclipse |
+| 汽车（AUTOSAR） | 任意厂商的基础软件（Vector MICROSAR、EB tresos、ETAS、MCAL 等） | 自动 | 每个 `*.arxml` 里的 `BSW-IMPLEMENTATION`：模块、软件版本、厂商 ID、AUTOSAR 版本；同一模块版本只报告一次，优先报告源码所在的位置 |
+| 汽车（AUTOSAR） | EB tresos | 自动 | 各模块插件 `plugin.xml` 的软件版本、AUTOSAR 版本、层（MCAL 等）、厂商 |
+| 汽车（AUTOSAR） | Vector DaVinci | 自动 | `*.dpa` 里的 MICROSAR 交付包（SIP）编号 |
+| 航空航天、工业 | Wind River Workbench（VxWorks） | `--project <工程目录>`（Eclipse 系） | 另外从 `.wrproject` 读出目标 VxWorks 版本，带 NVD 的 CPE |
+| 工业、航空（国产） | 翼辉 RealEvo-IDE（SylixOS） | `--project <工程目录>`（Eclipse 系） | SylixOS 基础工程里的内核源码按 `k_kernel.h` 的版本宏报告 |
+| FPGA 片上系统、ADI DSP | Xilinx/AMD Vitis、ADI CrossCore Embedded Studio（Eclipse 系） | `--project <工程目录>` | 同 Eclipse |
+
 ## 示例
 
 ```bash
@@ -68,4 +81,7 @@ gangmu scan ~/fw --project ~/fw/EWARM/app.ewp --configuration Release
 
 # Microchip MPLAB X
 gangmu scan ~/fw --project ~/fw/app.X
+
+# Green Hills MULTI，从顶层工作区读起
+gangmu scan ~/ecu --project ~/ecu/build/ecu_workspace.gpj
 ```

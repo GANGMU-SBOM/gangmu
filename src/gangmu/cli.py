@@ -512,7 +512,7 @@ def build_parser() -> argparse.ArgumentParser:
                         "Eclipse CDT (CCS, e2 studio, STM32CubeIDE, MounRiver .wvproj, "
                         "RT-Thread Studio...), T-Head CDK .cdkproj, SEGGER Embedded "
                         "Studio .emProject, Renesas CS+ .mtpj, MPLAB X *.X, Microchip "
-                        "Studio .cproj (see docs/IDE.md)")
+                        "Studio .cproj, Green Hills .gpj (see docs/IDE.md)")
     s.add_argument("--configuration",
                    help="IDE configuration or target name (default: the first)")
     s.add_argument("--format",

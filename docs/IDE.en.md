@@ -51,6 +51,19 @@ The vendors' peripheral libraries are identified from their device headers' vers
 
 A component a configurator declares is reported from the declaration while its sources are not in the tree ("sources are not generated in this tree"); once they are, the release the rules read from the code wins and the declaration is attached as evidence. With `--project`, only the built project's declarations count.
 
+## Automotive, aerospace and industrial toolchains
+
+| Industry | IDE / tool | Use | Read |
+|---|---|---|---|
+| Automotive, medical, aerospace | Green Hills MULTI | `--project app.gpj` (the top-level workspace or one project) | every sub-project (`[Program]`, `[Library]`) in turn, files located by `:sourceDir=`; the compiler's own files (an undefined macro such as `$__TOOLS_PATH`) do not count |
+| Automotive (Infineon AURIX) | AURIX Development Studio, TASKING (Eclipse) | `--project <project directory>` | as Eclipse |
+| Automotive (AUTOSAR) | any vendor's basic software (Vector MICROSAR, EB tresos, ETAS, MCAL...) | automatic | each `BSW-IMPLEMENTATION` in `*.arxml`: module, software version, vendor id, AUTOSAR release; each module release once, preferring the place its sources are |
+| Automotive (AUTOSAR) | EB tresos | automatic | each module plugin's `plugin.xml`: software version, AUTOSAR release, layer (MCAL...), vendor |
+| Automotive (AUTOSAR) | Vector DaVinci | automatic | the MICROSAR delivery (SIP) in `*.dpa` |
+| Aerospace, industrial | Wind River Workbench (VxWorks) | `--project <project directory>` (Eclipse) | also the VxWorks release from `.wrproject`, with NVD's CPE |
+| Industrial, aerospace (China) | ACOINFO RealEvo-IDE (SylixOS) | `--project <project directory>` (Eclipse) | the kernel source in a SylixOS base project, at the release `k_kernel.h` states |
+| FPGA SoC, ADI DSP | AMD/Xilinx Vitis, ADI CrossCore Embedded Studio (Eclipse) | `--project <project directory>` | as Eclipse |
+
 ## Examples
 
 ```bash
@@ -68,4 +81,7 @@ gangmu scan ~/fw --project ~/fw/EWARM/app.ewp --configuration Release
 
 # Microchip MPLAB X
 gangmu scan ~/fw --project ~/fw/app.X
+
+# Green Hills MULTI, from the top-level workspace
+gangmu scan ~/ecu --project ~/ecu/build/ecu_workspace.gpj
 ```

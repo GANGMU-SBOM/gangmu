@@ -168,6 +168,9 @@ GPL 类只信 SPDX 文件头。`--no-licenses` 关闭。
 | Microchip | MPLAB X、Microchip Studio | `--project xxx.X`、`--project xxx.cproj` |
 | 瑞萨 | CS+ | `--project xxx.mtpj` |
 | ESP-IDF、Zephyr、nRF Connect、CLion、VS Code | CMake | `--compile-db build/compile_commands.json` |
+| 汽车、医疗、航空 | Green Hills MULTI | `--project xxx.gpj` |
+| 汽车 AUTOSAR | Vector MICROSAR、EB tresos、ETAS、各家 MCAL | 自动读取各基础软件模块及版本（`*.arxml`、tresos 插件、DaVinci `.dpa`） |
+| 航空、工业 | Wind River Workbench（VxWorks）、翼辉 RealEvo-IDE（SylixOS）、AURIX/TASKING | `--project <工程目录>`；VxWorks 版本、SylixOS 内核版本自动读取 |
 | 配置工具（自动） | STM32CubeMX `.ioc`、TI SysConfig `.syscfg`、Silicon Labs `.slcp`、ModusToolbox `.mtb`、MCUXpresso SDK 清单、瑞萨 FSP / Smart Configurator | 报告所用 SDK 及版本 |
 
 ### 在 CI 里用

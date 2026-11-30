@@ -2,6 +2,14 @@
 
 What each release added and what was measured at the time, newest first. For the current capabilities see the [README](../README.en.md); for Chinese-ecosystem coverage see [CHINA.md](CHINA.md).
 
+## Unreleased
+* **New: automotive, aerospace and industrial toolchains.**
+  * Green Hills MULTI: `--project app.gpj` reads the top-level workspace and every sub-project (`[Program]`, `[Library]`), files located by `:sourceDir=`, the compiler's own files left out. ThreadX's own Green Hills workspace gives 578 sources.
+  * AUTOSAR basic software, read automatically: each vendor's BSW module descriptions (`BSW-IMPLEMENTATION` in `*.arxml`: module, software version, vendor, AUTOSAR release), EB tresos module plugins (`plugin.xml`), and the MICROSAR delivery a Vector DaVinci project (`*.dpa`) names; each module release once, at its sources where they are. Vector MICROSAR gives Can 6.06.02 and WdgM 6.00.01; TI's MCAL 25 modules.
+  * Wind River Workbench: the VxWorks release a `.wrproject` targets, with NVD's CPE; ACOINFO SylixOS: the kernel in a base project at the release `k_kernel.h` states (1.8.3).
+  * Infineon AURIX Development Studio / TASKING, Wind River, SylixOS RealEvo, Vitis and CrossCore Embedded Studio projects are Eclipse CDT projects, read by the existing parser (an AURIX example: 204 sources, 79 excluded by its configuration).
+* **Docs:** [docs/IDE.en.md](IDE.en.md) and the READMEs gain the automotive, aerospace and industrial section.
+
 ## 0.26.0
 * **New: more IDE projects can be read with `--project` for the files they build.** All are common in Chinese chip vendors' SDKs and could not be read before:
   * T-Head CDK (`.cdkproj`: XuanTie RISC-V, Allwinner);
