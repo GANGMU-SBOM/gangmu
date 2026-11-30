@@ -507,8 +507,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--no-kconfig", action="store_true",
                    help="do not read a build configuration, list every component in the tree")
     s.add_argument("--project",
-                   help="IAR .ewp, Keil .uvprojx or CCS project to read the "
-                        "built file list from, when there is no compile database")
+                   help="IDE project to read the built file list from, when there is "
+                        "no compile database: IAR .ewp/.eww, Keil .uvprojx/.uvmpw, "
+                        "Eclipse CDT (CCS, e2 studio, STM32CubeIDE, MounRiver .wvproj, "
+                        "RT-Thread Studio...), T-Head CDK .cdkproj, SEGGER Embedded "
+                        "Studio .emProject, Renesas CS+ .mtpj")
     s.add_argument("--configuration",
                    help="IDE configuration or target name (default: the first)")
     s.add_argument("--format",

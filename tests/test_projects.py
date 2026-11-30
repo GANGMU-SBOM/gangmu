@@ -124,5 +124,5 @@ def test_an_unsupported_project_file_is_refused_with_a_hint(tmp_path):
 
 
 def test_a_directory_with_no_project_is_refused(tmp_path):
-    with pytest.raises(ValueError, match="no IAR, Keil or CCS project"):
+    with pytest.raises(ValueError, match="no IDE project found"):
         parse_project(tmp_path)

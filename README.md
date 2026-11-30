@@ -116,7 +116,7 @@ gangmu scan ~/esp/my-project \
     --format cyclonedx -o sbom.json
 
 # 没有 compile_commands.json：读 IDE 工程，或者旁观一次真实构建
-gangmu scan ~/proj --project app.ewp --configuration Release   # IAR / Keil / CCS
+gangmu scan ~/proj --project app.ewp --configuration Release   # IAR / Keil / Eclipse / CDK / SES / CS+
 gangmu wrap -o compile_commands.json -- make -j8
 
 # 只有 sdkconfig 或 Zephyr 的 .config：配置里关掉的组件不进 SBOM（自动读取根目录或 build/ 下的，

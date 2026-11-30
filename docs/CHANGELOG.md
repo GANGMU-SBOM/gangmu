@@ -2,6 +2,19 @@
 
 这里记录各版本新增的能力和当时的评测结果，按版本倒序。当前能力总览见 [README](../README.md)，各家国产生态的覆盖见 [CHINA.md](CHINA.md)。
 
+## Unreleased
+* **新增：更多 IDE 工程可以用 `--project` 读出实际编译的文件。** 都是在国内芯片厂商 SDK 里常见、以前读不了的格式：
+  * 平头哥剑池 CDK（`.cdkproj`，玄铁 RISC-V、全志等）；
+  * SEGGER Embedded Studio（`.emProject`，含按目录、过滤条件动态加入的文件，以及按配置排除的文件和目录）；
+  * 瑞萨 CS+（`.mtpj`，按当前构建模式读出哪些文件参与构建）；
+  * Keil 多工程工作区 `.uvmpw` 和 IAR 工作区 `.eww`：报告其中所有工程（引导程序加应用、双核的两个核）；
+  * 沁恒 MounRiver Studio 的 `.wvproj` 可以直接传入（它是 Eclipse CDT 工程）。
+* **新增：Keil 工程的 RTE 软件组件。** `.uvprojx` 的 `<RTE>` 列出工程从 CMSIS 包里取用的组件，各带版本和来源包（如 GigaDevice.GD32F4xx_DFP 3.0.3 的 Device:Startup、ARM.CMSIS 5.9.0 的 CMSIS-Core 5.6.0、Keil 中间件）。这些组件的源码在包的安装目录、不在树里，现在按声明报告；同一目录下的多个工程（RT-Thread 的 `project.uvprojx` 和 `template.uvprojx`）只报告一次，有构建事实时只报告所构建工程的组件。
+* **修复：Eclipse CDT 工程的排除项现在作用于链接进来的目录。** `.cproject` 的排除项写的是文件在工程里的路径（链接名加相对路径，如 `NetLib/eth_driver_MII.c`），以前却拿磁盘上的相对路径去比，链接目录里的排除全部失效；排除整个目录、`*`/`**` 通配符也都支持了。没有指定配置时只用第一个（默认）配置，不再把所有配置的排除项合在一起。沁恒 CH32V307 的 MounRiver 示例现在正确排除 5 个文件（以前 0 个）；瑞萨 RX72N 的 `aws_demos` 排除 16 个，其中 coreHTTP 整个不参与构建，不再报告。
+* **修复：Keil 和 IAR 按组排除。** Keil 整组不参与构建时，组内值为 2（随组）的文件随之排除；IAR 对某个配置排除一个组时，组内（含嵌套组）的文件随之排除。以前只看文件自身的设置。
+* **修复：有构建事实时，只由未参与构建的副本引起的上层目录匹配不再报告。** 0.25.0 只处理扫描根目录；现在任何不是该组件本身的目录都适用，例如项目只用 nRF5 SDK 的其他部分、从不编译其中的 FatFs 时，不再把整个 SDK 目录报告为 FatFs。
+* **新增：识别国内 MCU 厂商的外设库及其版本。** 从器件头文件的版本宏读出：沁恒 CH32（`__CH32V30x_STDPERIPH_VERSION_MAIN/SUB`）、国民技术 N32、极海 APM32、雅特力 AT32、小华（华大）HC32 的 DDL、兆易创新 GD32（头文件注释里的 `\version …, V1.0.0, firmware for GD32VF103`），以及 ST 的老标准外设库（SPL）。每个库按厂商名报告在库所在目录（`Peripheral`、`*_Firmware_Library` 等），版本是厂商自己的发布号，不声称 CPE。以前这些库要么不进 SBOM，要么只作为“未知代码”出现：沁恒 CH32V307 的 MounRiver 示例以前识别 0 个组件，现在报告 CH32V30x 标准外设库 3.2。
+
 ## 0.25.0
 * **新增：读取瑞萨 Smart Configurator（RX、RL78）的 `.scfg`。** 工程选中的每个 FIT 模块（`r_bsp 5.52`、`r_sci_rx 3.40` ……）按它的版本报告，位置是生成代码的 `src/smc_gen/<模块>`；工程通过 `.project` 路径变量从别处链接生成代码时（瑞萨自己的套件就是这样），也能找到。封装第三方产品的模块按那个产品报告：`r_emwin_rx 6.22.1.00` 报告为 SEGGER emWin，版本注明是瑞萨模块的版本。没有生成代码的模块按配置报告；有构建事实时，只报告这次构建所属工程的配置。瑞萨 RX72N Envision Kit 的 `aws_demos` 用 `--project` 扫描识别 50 个组件，以前 27 个（新增 23 个 FIT 模块和 SEGGER emWin，去掉一条误报的 lwIP）。
 * **修复：组件自己文件写明的版本，不再输给上层目录按函数推出的版本范围。** RX72N 仓库里 lwIP 的 `init.h` 写着 2.2.0，整个仓库根目录按函数比对却得出 2.1.0~2.1.3，置信度略高，结果报告成了后者；现在报告 lwIP 2.2.0。

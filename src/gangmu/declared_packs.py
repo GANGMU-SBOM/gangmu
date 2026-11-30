@@ -51,7 +51,7 @@ _NOTES_ENTRY = re.compile(r">\s*[Vv](\d+\.\d+\.\d+(?:\.\d+)?)\s*/")
 
 def read_vendor_packages(root: Path) -> List[Declaration]:
     root = Path(root).resolve()
-    return read_stm32cube(root) + read_cmsis_packs(root)
+    return read_stm32cube(root) + read_cmsis_packs(root) + read_keil_rte(root)
 
 
 def _family(raw: str) -> str:
@@ -171,3 +171,56 @@ def read_cmsis_packs(root: Path) -> List[Declaration]:
                 display_name=ident, supplier=vendor, manifest_only=True,
                 description=None if version else f"{fname} lists no release"))
     return list(out.values())
+
+
+def read_keil_rte(root: Path) -> List[Declaration]:
+    """The software components a Keil MDK project takes from CMSIS packs.
+
+    ``<RTE><components>`` in a ``.uvprojx`` names each one by vendor, class, group and
+    sub-group, with its own version and the pack (vendor, name, version) it comes
+    from: CMSIS-Core, a device family pack's startup and drivers (GigaDevice,
+    Artery, Nations...), CMSIS-RTOS2 or Keil middleware. Their sources stay in the
+    pack installation, outside the tree, so each is reported from the project as
+    declared; the project's ``RTE/`` folder holds only their configuration files.
+    """
+    root = Path(root).resolve()
+    out: List[Declaration] = []
+    for here, files in _walk(root, 6):
+        # one directory's projects are one product's: RT-Thread keeps project.uvprojx
+        # and the template.uvprojx it is generated from side by side
+        seen: Dict[str, Declaration] = {}
+        for fname in sorted(f for f in files if f.endswith((".uvprojx", ".uvproj"))):
+            try:
+                tree = ElementTree.fromstring(_read(here / fname))
+            except (ElementTree.ParseError, OSError):
+                continue
+            rel = (here / fname).relative_to(root).as_posix()
+            for comp in tree.iter("component"):
+                vendor = (comp.get("Cvendor") or "").strip()
+                parts = [comp.get(k, "").strip() for k in ("Cclass", "Cgroup", "Csub")]
+                parts = [p for p in parts if p]
+                if not parts:
+                    continue
+                name = (f"{vendor}::" if vendor else "") + ":".join(parts)
+                if name in seen:
+                    continue
+                version = (comp.get("Cversion") or "").strip() or None
+                pack = comp.find("package")
+                pack_text = ""
+                if pack is not None:
+                    pack_text = ".".join(p for p in (pack.get("vendor"), pack.get("name"))
+                                         if p)
+                    if pack.get("version"):
+                        pack_text += f" {pack.get('version')}"
+                seen[name] = Declaration(
+                    ecosystem=ECOSYSTEM_CMSIS_PACK, name=name, directory=here, source=rel,
+                    version=version, version_is_upstream=False, display_name=name,
+                    supplier=vendor or (pack.get("vendor") if pack is not None else None),
+                    manifest_only=True,
+                    description=(f"Keil RTE in {rel} selects {name}"
+                                 + (f" {version}" if version else "")
+                                 + (f" from pack {pack_text}" if pack_text else "")
+                                 + "; its sources are in the pack installation, not in "
+                                   "this tree"))
+        out.extend(seen.values())
+    return out

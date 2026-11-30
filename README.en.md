@@ -98,7 +98,7 @@ pip install gangmu-sbom                              # or: pipx install gangmu-s
 gangmu init                                          # product, manufacturer, markets, support period
 gangmu scan . --compile-db build/compile_commands.json \
               --link-map build/firmware.map --format cyclonedx -o sbom.json
-gangmu scan . --project app.ewp --configuration Release   # IAR / Keil / CCS instead
+gangmu scan . --project app.ewp --configuration Release   # IAR / Keil / Eclipse / CDK / SES / CS+ instead
 gangmu wrap -o compile_commands.json -- make -j8          # or watch a real build
 # Licences: the rule's upstream licence wins; SPDX-License-Identifier headers and top-level LICENSE files are read too,
 # and a licence the rule does not mention is flagged (gangmu:observedLicenses / gangmu:licenseDiffersFromRule), never silently chosen.

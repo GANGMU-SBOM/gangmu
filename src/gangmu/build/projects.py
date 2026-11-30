@@ -19,11 +19,12 @@ the linker was consulted.
 
 from __future__ import annotations
 
+import fnmatch
 import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Set
+from typing import Callable, Dict, List, Optional, Set, Tuple
 from urllib.parse import unquote
 
 from .compile_db import CompileDB, CompileEntry
@@ -109,19 +110,29 @@ def parse_iar_ewp(path: Path, configuration: Optional[str] = None,
                 f"project has configurations {configs}; used '{configuration}'. "
                 f"Pass --configuration to pick another.")
 
-    for file_el in root.iter("file"):
-        name = file_el.findtext("name")
-        if not name:
-            continue
-        resolved = _resolve(name, project_dir, variables)
-        if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
-            continue
-        excluded_in = {e.text.strip() for e in file_el.findall("excluded/configuration")
-                       if e.text}
-        if configuration and configuration in excluded_in:
-            out.excluded.append(resolved)
-        else:
-            out.sources.append(resolved)
+    def excluded_in(el: ET.Element) -> Set[str]:
+        return {e.text.strip() for e in el.findall("excluded/configuration") if e.text}
+
+    def walk(el: ET.Element, group_excluded: bool) -> None:
+        for child in el:
+            if child.tag == "group":
+                # A whole group can be excluded from a configuration, and with it
+                # every file and group nested in it.
+                walk(child, group_excluded or bool(configuration
+                                                   and configuration in excluded_in(child)))
+            elif child.tag == "file":
+                name = child.findtext("name")
+                if not name:
+                    continue
+                resolved = _resolve(name, project_dir, variables)
+                if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
+                    continue
+                if group_excluded or (configuration and configuration in excluded_in(child)):
+                    out.excluded.append(resolved)
+                else:
+                    out.sources.append(resolved)
+
+    walk(root, False)
     return out
 
 
@@ -149,18 +160,25 @@ def parse_keil_uvprojx(path: Path, target: Optional[str] = None) -> ProjectParse
         name = (target_el.findtext("TargetName") or "").strip()
         if target and name != target:
             continue
-        for file_el in target_el.iter("File"):
-            raw = file_el.findtext("FilePath")
-            if not raw:
-                continue
-            resolved = _resolve(raw, project_dir, {})
-            if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
-                continue
-            include = file_el.find(".//IncludeInBuild")
-            if include is not None and (include.text or "").strip() == "0":
-                out.excluded.append(resolved)
-            else:
-                out.sources.append(resolved)
+        for group in target_el.iter("Group"):
+            # IncludeInBuild is 0 (excluded), 1 (built) or 2 (as its group): a group
+            # left out of the target takes every file that does not say otherwise.
+            group_flag = (group.findtext("GroupOption/CommonProperty/IncludeInBuild")
+                          or "").strip()
+            for file_el in group.iter("File"):
+                raw = file_el.findtext("FilePath")
+                if not raw:
+                    continue
+                resolved = _resolve(raw, project_dir, {})
+                if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
+                    continue
+                flag = (file_el.findtext(".//IncludeInBuild") or "").strip()
+                if flag in ("", "2"):
+                    flag = group_flag
+                if flag == "0":
+                    out.excluded.append(resolved)
+                else:
+                    out.sources.append(resolved)
     return out
 
 
@@ -176,7 +194,12 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
     project_dir = path.resolve().parent if path.is_file() else path.resolve()
     out = ProjectParse(kind="ccs", project=path, configuration=configuration)
 
-    roots: List[Path] = [project_dir]
+    # Each source root with the path it has inside the project: the project directory
+    # itself, and every linked folder under its link name. CDT's exclusions are
+    # written against those project paths (``NetLib/eth_driver_MII.c`` for a file of
+    # the folder linked as ``NetLib``), not against the folder's location on disk.
+    roots: List[Tuple[Path, str]] = [(project_dir, "")]
+    linked_files: List[Tuple[Path, str]] = []
     dot_project = project_dir / ".project"
     if dot_project.is_file():
         try:
@@ -188,6 +211,7 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
                 location = link.findtext("location") or link.findtext("locationURI")
                 if not location:
                     continue
+                name = (link.findtext("name") or "").strip().strip("/")
                 resolved = _eclipse_location(location, project_dir, variables)
                 if resolved is None:
                     if not location.strip().startswith("virtual:"):
@@ -195,9 +219,9 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
                     continue
                 resolved = _resolve(str(resolved), project_dir, {})
                 if resolved and resolved.is_dir():
-                    roots.append(resolved)
+                    roots.append((resolved, name))
                 elif resolved and resolved.suffix.lower() in _SOURCE_SUFFIXES:
-                    out.sources.append(resolved)
+                    linked_files.append((resolved, name or resolved.name))
             if unresolved:
                 out.notes.append(
                     "linked resources under undefined path variable(s) were left out: "
@@ -205,7 +229,7 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
         except ET.ParseError as exc:
             out.notes.append(f".project is not valid XML: {exc}")
 
-    excludes: Set[str] = set()
+    excludes: List[str] = []
     cproject = project_dir / ".cproject"
     if cproject.is_file():
         try:
@@ -214,18 +238,34 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
                 name = (conf.get("name") or "").strip()
                 if configuration and name != configuration:
                     continue
-                if configuration is None and out.configuration is None and name:
+                if not configuration and out.configuration is not None:
+                    break               # the first configuration is the default one
+                if out.configuration is None and name:
                     out.configuration = name
                 for entry in conf.iter("entry"):
                     excluding = entry.get("excluding")
-                    if excluding:
-                        excludes.update(p for p in excluding.split("|") if p)
+                    if not excluding or entry.get("kind") not in (None, "sourcePath"):
+                        continue
+                    folder = (entry.get("name") or "").strip().strip("/")
+                    excludes.extend(f"{folder}/{p}" if folder else p
+                                    for p in excluding.split("|") if p)
         except ET.ParseError as exc:
             out.notes.append(f".cproject is not valid XML: {exc}")
+    excluded = _cdt_exclusions(excludes)
 
-    from ..core.globbing import matches_suffix
-    seen: Set[Path] = set(out.sources)
-    for base in roots:
+    seen: Set[Path] = set()
+
+    def take(candidate: Path, project_path: str) -> None:
+        resolved = candidate.resolve()
+        if excluded(project_path):
+            out.excluded.append(resolved)
+        elif resolved not in seen:
+            seen.add(resolved)
+            out.sources.append(resolved)
+
+    for candidate, project_path in linked_files:
+        take(candidate, project_path)
+    for base, prefix in roots:
         for candidate in sorted(base.rglob("*")):
             if candidate.suffix.lower() not in _SOURCE_SUFFIXES or not candidate.is_file():
                 continue
@@ -233,14 +273,51 @@ def parse_ccs_project(path: Path, configuration: Optional[str] = None) -> Projec
                 rel = candidate.relative_to(base).as_posix()
             except ValueError:
                 continue
-            resolved = candidate.resolve()
-            if excludes and matches_suffix(rel, sorted(excludes)):
-                out.excluded.append(resolved)
-                continue
-            if resolved not in seen:
-                seen.add(resolved)
-                out.sources.append(resolved)
+            take(candidate, f"{prefix}/{rel}" if prefix else rel)
     return out
+
+
+def _cdt_exclusions(patterns: List[str]) -> Callable[[str], bool]:
+    """Whether a project path is excluded from the build by CDT's ``excluding``.
+
+    A pattern names a file or a folder (everything under it is excluded) by its path in
+    the project, and may use ``*``, ``?`` and ``**`` as Ant-style wildcards.
+    """
+    plain: List[str] = []
+    rx: List[str] = []
+    for raw in patterns:
+        pat = raw.strip().strip("/")
+        if not pat:
+            continue
+        if any(c in pat for c in "*?"):
+            body = ""
+            i = 0
+            while i < len(pat):
+                if pat.startswith("**/", i):
+                    body += "(?:[^/]+/)*"
+                    i += 3
+                elif pat.startswith("**", i):
+                    body += ".*"
+                    i += 2
+                elif pat[i] == "*":
+                    body += "[^/]*"
+                    i += 1
+                elif pat[i] == "?":
+                    body += "[^/]"
+                    i += 1
+                else:
+                    body += re.escape(pat[i])
+                    i += 1
+            rx.append(body)
+        else:
+            plain.append(pat)
+    compiled = re.compile("(?:" + "|".join(rx) + r")(?:/.*)?\Z") if rx else None
+
+    def excluded(path: str) -> bool:
+        if any(path == p or path.startswith(p + "/") for p in plain):
+            return True
+        return bool(compiled and compiled.match(path))
+    return excluded
 
 
 # Eclipse CDT (CCS, e2 studio, MCUXpresso, STM32CubeIDE) writes linked-resource
@@ -313,12 +390,190 @@ def _eclipse_location(raw: str, project_dir: Path, variables: Dict[str, str],
     return project_dir / text
 
 
+
+def parse_cdk_project(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """T-Head (XuanTie) CDK / 剑池 CDK ``.cdkproj``.
+
+    Every file is listed, by its path relative to the project, under nested
+    ``<VirtualDirectory>`` elements. ``$(ProjectPath)`` is the project's directory.
+    """
+    path = Path(path)
+    out = ProjectParse(kind="cdk", project=path, configuration=configuration)
+    root = ET.parse(path).getroot()
+    project_dir = path.resolve().parent
+    configs = [(c.get("Name") or "").strip() for c in root.iter("BuildConfig")]
+    if out.configuration is None and configs and configs[0]:
+        out.configuration = configs[0]
+    for file_el in root.iter("File"):
+        raw = (file_el.get("Name") or "").replace("$(ProjectPath)", str(project_dir))
+        resolved = _resolve(raw, project_dir, {}) if raw else None
+        if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
+            continue
+        option = file_el.find("FileOption")
+        text = ET.tostring(option, encoding="unicode") if option is not None else ""
+        if re.search(r"<(?:Exclude\w*|BuildExclude\w*)>\s*(?:yes|true|1)\s*<", text, re.I):
+            out.excluded.append(resolved)
+        else:
+            out.sources.append(resolved)
+    return out
+
+
+def parse_emproject(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """SEGGER Embedded Studio ``.emProject``.
+
+    Files are listed as ``<file file_name="...">`` relative to the project, or picked
+    up by a dynamic ``<folder path=... recurse=... filter=...>``. A file or folder is
+    left out of a configuration by ``build_exclude_from_build="Yes"`` on its own
+    ``<configuration Name=...>`` child (``Common`` applies to every configuration).
+    """
+    path = Path(path)
+    out = ProjectParse(kind="ses", project=path, configuration=configuration)
+    root = ET.parse(path).getroot()
+    project_dir = path.resolve().parent
+    names = [(c.get("Name") or "").strip() for c in root.iter("configuration")
+             if c.get("Name") and c.get("Name") != "Common"
+             and c.get("build_exclude_from_build") is None]
+    if configuration is None:
+        configuration = next((n for n in names if "debug" in n.lower()), names[0] if names
+                             else None)
+        out.configuration = configuration
+    macros = {"ProjectDir": str(project_dir), "SolutionDir": str(project_dir)}
+
+    def location(raw: str) -> Optional[Path]:
+        text = re.sub(r"\$\((\w+)\)",
+                      lambda m: macros.get(m.group(1), m.group(0)), raw)
+        return None if "$(" in text else _resolve(text, project_dir, {})
+
+    def excluded_here(el: ET.Element, inherited: bool) -> bool:
+        for conf in el.findall("configuration"):
+            name = conf.get("Name") or ""
+            if name in ("Common", configuration) and conf.get("build_exclude_from_build"):
+                inherited = conf.get("build_exclude_from_build", "").lower() == "yes"
+        return inherited
+
+    def take(resolved: Optional[Path], excluded: bool) -> None:
+        if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
+            return
+        (out.excluded if excluded else out.sources).append(resolved)
+
+    def walk(el: ET.Element, excluded: bool) -> None:
+        for child in el:
+            if child.tag == "folder":
+                here = excluded_here(child, excluded)
+                if child.get("path"):
+                    base = location(child.get("path") or "")
+                    patterns = [f.strip() for f in (child.get("filter") or "*").split(";")
+                                if f.strip()]
+                    skip = [f.strip() for f in (child.get("exclude") or "").split(";")
+                            if f.strip()]
+                    if base is not None and base.is_dir():
+                        found = (base.rglob("*") if (child.get("recurse") or "").lower()
+                                 == "yes" else base.glob("*"))
+                        for candidate in sorted(found):
+                            if candidate.is_file() and any(
+                                    fnmatch.fnmatch(candidate.name, p) for p in patterns) \
+                                    and not any(fnmatch.fnmatch(candidate.name, p)
+                                                for p in skip):
+                                take(candidate.resolve(), here)
+                walk(child, here)
+            elif child.tag == "file":
+                take(location(child.get("file_name") or ""), excluded_here(child, excluded))
+            elif child.tag == "project":
+                walk(child, excluded)
+
+    walk(root, False)
+    return out
+
+
+def parse_cs_plus(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """Renesas CS+ ``.mtpj``.
+
+    Each file is an ``<Instance>`` of ``<Type>File</Type>`` with a ``<RelativePath>``.
+    The build tool's instance numbers the sources (``SourceItemGuidN``) and records,
+    per build mode, whether each is built (``SourceItemN-BuildingTarget-M``).
+    """
+    import base64
+    path = Path(path)
+    out = ProjectParse(kind="cs+", project=path, configuration=configuration)
+    root = ET.parse(path).getroot()
+    project_dir = path.resolve().parent
+    files: Dict[str, Path] = {}
+    for inst in root.iter("Instance"):
+        if (inst.findtext("Type") or "").strip() == "File":
+            raw = inst.findtext("RelativePath")
+            resolved = _resolve(raw, project_dir, {}) if raw else None
+            if resolved is not None and resolved.suffix.lower() in _SOURCE_SUFFIXES:
+                files[inst.get("Guid") or ""] = resolved
+    not_built: Set[str] = set()
+    for inst in root.iter("Instance"):
+        items = {el.tag[len("SourceItemGuid"):]: (el.text or "").strip()
+                 for el in inst if el.tag.startswith("SourceItemGuid")}
+        if not items:
+            continue
+        modes = []
+        for el in inst:
+            if re.fullmatch(r"BuildMode\d+", el.tag):
+                try:
+                    modes.append(base64.b64decode(el.text or "").decode("utf-16-le"))
+                except (ValueError, UnicodeDecodeError):
+                    modes.append("")
+        current = configuration or (inst.findtext("CurrentBuildMode") or "").strip()
+        if out.configuration is None and current:
+            out.configuration = current
+        mode = modes.index(current) if current in modes else 0
+        flags = {}
+        for other in root.iter("Instance"):
+            for el in other:
+                m = re.fullmatch(r"SourceItem(\d+)-BuildingTarget-(\d+)", el.tag)
+                if m and int(m.group(2)) == mode:
+                    flags[m.group(1)] = (el.text or "").strip().lower()
+        not_built |= {guid for n, guid in items.items() if flags.get(n) == "false"}
+    for guid, resolved in files.items():
+        (out.excluded if guid in not_built else out.sources).append(resolved)
+    return out
+
+
+def parse_workspace(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """A Keil ``.uvmpw`` or IAR ``.eww`` workspace: every project it lists, together.
+
+    A workspace groups the images of one product (a bootloader and its application,
+    the cores of a dual-core part), so the SBOM is that of all of them.
+    """
+    path = Path(path)
+    root = ET.parse(path).getroot()
+    base = path.resolve().parent
+    listed = [t.strip() for t in
+              [e.text or "" for e in root.iter("PathAndName")]   # Keil
+              + [e.text or "" for e in root.iter("path")]]       # IAR ($WS_DIR$\x.ewp)
+    out = ProjectParse(kind="workspace", project=path, configuration=configuration)
+    for raw in listed:
+        member = _resolve(raw, base, {"WS_DIR": str(base)}) if raw else None
+        if member is None or not member.is_file():
+            if raw:
+                out.notes.append(f"workspace member {raw} is not on disk")
+            continue
+        parsed = _parse_project(member, configuration)
+        out.sources.extend(s for s in parsed.sources if s not in out.sources)
+        out.excluded.extend(parsed.excluded)
+        out.notes.extend(f"{member.name}: {n}" for n in parsed.notes)
+        out.notes.append(f"{member.name} ({parsed.kind}"
+                         + (f", {parsed.configuration}" if parsed.configuration else "")
+                         + f"): {len(parsed.sources)} source(s)")
+    return out
+
+
 PARSERS: Dict[str, Callable[..., ProjectParse]] = {
     ".ewp": parse_iar_ewp,
     ".uvprojx": parse_keil_uvprojx,
     ".uvproj": parse_keil_uvprojx,
     ".cproject": parse_ccs_project,
     ".project": parse_ccs_project,
+    ".wvproj": parse_ccs_project,       # MounRiver Studio (WCH): an Eclipse CDT project
+    ".cdkproj": parse_cdk_project,
+    ".emproject": parse_emproject,
+    ".mtpj": parse_cs_plus,
+    ".uvmpw": parse_workspace,
+    ".eww": parse_workspace,
 }
 
 
@@ -349,11 +604,13 @@ def _parse_project(path: Path, configuration: Optional[str] = None) -> ProjectPa
         for name in (".cproject", ".project"):
             if (path / name).is_file():
                 return parse_ccs_project(path, configuration)
-        for suffix in (".ewp", ".uvprojx", ".uvproj"):
+        for suffix in (".uvmpw", ".eww", ".ewp", ".uvprojx", ".uvproj", ".cdkproj",
+                       ".emProject", ".mtpj"):
             found = sorted(path.glob(f"*{suffix}"))
             if found:
-                return PARSERS[suffix](found[0], configuration)
-        raise ValueError(f"no IAR, Keil or CCS project found in {path}")
+                return PARSERS[suffix.lower()](found[0], configuration)
+        raise ValueError(f"no IDE project found in {path} (looked for Eclipse CDT, Keil, "
+                         "IAR, CDK, SEGGER Embedded Studio and CS+ projects)")
     # ``.cproject`` and ``.project`` are dot-files, so they have no suffix.
     key = path.suffix.lower() or path.name.lower()
     parser = PARSERS.get(key)
