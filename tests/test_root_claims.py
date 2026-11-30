@@ -57,3 +57,23 @@ def test_a_root_claim_stays_when_a_copy_is_built(tmp_path):
     kept, dropped = _drop_root_claims_of_unbuilt_copies(tmp_path.resolve(), [root_claim],
                                                         [rule], facts)
     assert kept == [root_claim] and dropped == []
+
+
+def test_a_claim_on_a_vendor_sdk_around_an_unbuilt_copy_is_dropped(tmp_path):
+    # FatFs in the nRF5 SDK of a project that never mounts a file system: the SDK's
+    # other files are built, so the SDK directory itself has compiled sources.
+    rule = _tree(tmp_path)
+    (tmp_path / "libs/board.c").write_text("int b;\n")
+    facts = BuildFacts(root=tmp_path, compiled={(tmp_path / "libs/board.c").resolve()})
+    sdk_claim = _finding("libs", "1.4.0~1.4.2", "functions")
+    kept, dropped = _drop_root_claims_of_unbuilt_copies(tmp_path.resolve(), [sdk_claim],
+                                                        [rule], facts)
+    assert kept == [] and dropped == [("tinynet", "libs/tinynet")]
+
+
+def test_a_claim_on_the_copy_itself_is_kept(tmp_path):
+    rule = _tree(tmp_path)
+    facts = BuildFacts(root=tmp_path, compiled={(tmp_path / "app/main.c").resolve()})
+    own = _finding("libs/tinynet", "1.4.0~1.4.2", "functions")
+    kept, _ = _drop_root_claims_of_unbuilt_copies(tmp_path.resolve(), [own], [rule], facts)
+    assert kept == [own]

@@ -2,6 +2,18 @@
 
 What each release added and what was measured at the time, newest first. For the current capabilities see the [README](../README.en.md); for Chinese-ecosystem coverage see [CHINA.md](CHINA.md).
 
+## Unreleased
+* **New: more IDE projects can be read with `--project` for the files they build.** All are common in Chinese chip vendors' SDKs and could not be read before:
+  * T-Head CDK (`.cdkproj`: XuanTie RISC-V, Allwinner);
+  * SEGGER Embedded Studio (`.emProject`, including dynamic folders with filters, and files and folders excluded per configuration);
+  * Renesas CS+ (`.mtpj`: which files the current build mode builds);
+  * Keil `.uvmpw` and IAR `.eww` workspaces, every project in them (a bootloader and its application, the cores of a dual-core part);
+  * a MounRiver Studio (WCH) `.wvproj` can be given directly (it is an Eclipse CDT project).
+* **New: a Keil project's RTE software components.** `<RTE>` in a `.uvprojx` lists the components a project takes from CMSIS packs, each with its version and its pack (Device:Startup from GigaDevice.GD32F4xx_DFP 3.0.3, CMSIS-Core 5.6.0 from ARM.CMSIS 5.9.0, Keil middleware). Their sources are in the pack installation, not in the tree, so they are reported as declared; projects side by side in one directory (RT-Thread's `project.uvprojx` and `template.uvprojx`) are reported once, and with build facts only the built project's components count.
+* **Fix: Eclipse CDT exclusions now apply to linked folders.** `.cproject` writes exclusions as project paths (the link name and the path below it, `NetLib/eth_driver_MII.c`), which were compared with paths on disk, so no exclusion in a linked folder ever applied; a whole folder and `*`/`**` wildcards are handled too. With no configuration given, only the first (default) one is used, not every configuration's exclusions together. WCH's CH32V307 MounRiver example now excludes its 5 left-out files (0 before); Renesas RX72N `aws_demos` excludes 16, all of coreHTTP among them, which is no longer reported.
+* **Fix: Keil and IAR group exclusions.** A Keil group left out of the target takes the files that inherit from it (2); an IAR group excluded from a configuration takes every file in it and in its subgroups. Only a file's own setting was read before.
+* **Fix: with build facts, a claim that only an unbuilt copy below it makes is left out at any directory, not only the scan root** (0.25.0). A project that uses other parts of the nRF5 SDK and never builds its FatFs no longer has the whole SDK reported as FatFs.
+
 ## 0.25.0
 * **New: Renesas Smart Configurator (RX, RL78) `.scfg` files are read.** Each FIT module a project selects (`r_bsp 5.52`, `r_sci_rx 3.40`, ...) is reported at its release, located where it is generated (`src/smc_gen/<module>`), including when the project links its generated sources in from elsewhere through `.project` path variables, as Renesas's own kits do. A module that wraps another supplier's product is reported as that product: `r_emwin_rx 6.22.1.00` is SEGGER emWin, its version marked as the Renesas module's. A module that is not generated is reported from the configuration; with build facts, only the built project's configuration counts. Renesas's RX72N Envision Kit `aws_demos` with `--project` now gives 50 components, up from 27 (23 FIT modules and SEGGER emWin added, one false lwIP claim gone).
 * **Fix: the release a component's own files state is no longer outweighed by a range an enclosing directory reads off its functions.** lwIP's `init.h` in the RX72N repository says 2.2.0, while function matching over the whole repository gave 2.1.0~2.1.3 at slightly higher confidence and won; lwIP 2.2.0 is now reported.

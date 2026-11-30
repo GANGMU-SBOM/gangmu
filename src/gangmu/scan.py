@@ -184,8 +184,8 @@ def _scan(root: Path, rulebase: RuleBase, build_facts: Optional[BuildFacts],
                                                                 build_facts)
         if unbuilt:
             unbuilt_notes = [
-                f"{name} matched the whole tree by its functions, but every copy of it "
-                f"here ({where}) is outside the build, so it is not in this SBOM"
+                f"{name} matched a directory around it by its functions, but every copy "
+                f"of it there ({where}) is outside the build, so it is not in this SBOM"
                 for name, where in unbuilt]
         else:
             unbuilt_notes = []
@@ -593,7 +593,8 @@ def _apply_declarations(root: Path, findings: List[Finding], rulebase: RuleBase,
                 and not build_facts.sources_under(decl.directory)):
             # Same test discovery applies to every other candidate.
             continue
-        if (decl.manifest_only and decl.ecosystem in ("renesas-fsp", "renesas-smc")
+        if (decl.manifest_only and (decl.ecosystem in ("renesas-fsp", "renesas-smc")
+                                    or decl.source.endswith((".uvprojx", ".uvproj")))
                 and build_facts and build_facts.compiled
                 and not build_facts.sources_under((root / decl.source).parent)):
             # Another project's configuration in the same tree: the build in hand
@@ -766,6 +767,9 @@ def _declaration_summary(decl: Declaration) -> str:
     if decl.ecosystem in ("conan", "bazel", "cmake", "vcpkg", "meson", "cargo"):
         return (decl.description if decl.description and not decl.version
                 else f"{decl.ecosystem} dependency {what} declared in {decl.source}")
+    if decl.ecosystem == "cmsis-pack" and decl.description and \
+            decl.description.startswith("Keil RTE"):
+        return decl.description
     if decl.ecosystem in ("stm32cube", "cmsis-pack"):
         return (decl.description if decl.description and not decl.version
                 else f"{decl.supplier} package {what} states its own release in {decl.source}")
@@ -870,13 +874,16 @@ def _hash_matched(finding: Finding) -> bool:
 
 def _drop_root_claims_of_unbuilt_copies(root: Path, findings: List[Finding],
                                         rulebase: RuleBase, build_facts: BuildFacts):
-    """Drop a claim on the scan root that only an unbuilt copy of the component makes.
+    """Drop a claim that only an unbuilt copy of the component, below it, makes.
 
-    Function containment at the root counts every file in the tree. With build facts,
+    Function containment at a directory counts every file under it. With build facts,
     the directory a component's markers name is dropped when nothing in it is compiled,
-    so a copy the build leaves out (lwIP in a repository whose demo builds FreeRTOS+TCP)
-    left only the root's claim, and the SBOM reported it as shipped. Where every copy
-    the rule's markers locate is outside the build, the root's claim is that copy's.
+    so a copy the build leaves out left only the claim of a directory around it (the
+    scan root, or a whole vendor SDK whose other files are built), and the SBOM
+    reported it as shipped: lwIP in a repository whose demo builds FreeRTOS+TCP, FatFs
+    in the nRF5 SDK of a project that never mounts a file system. Where the claimed
+    directory is not itself a copy and every copy the rule's markers locate inside it
+    is outside the build, the claim is that copy's.
     """
     from .match.engine import flat_prefix
     rules = {r.id: r for r in rulebase}
@@ -884,17 +891,26 @@ def _drop_root_claims_of_unbuilt_copies(root: Path, findings: List[Finding],
     dropped: List[Tuple[str, str]] = []
     for finding in findings:
         rule = rules.get(finding.rule_id)
-        if (finding.directory not in (".", "") or finding.version_source != "functions"
-                or rule is None or _hash_matched(finding)):
+        if (rule is None or _hash_matched(finding) or finding.files
+                or not _found_by_containment(finding)):
             kept.append(finding)
             continue
-        copies = _marker_copies(root, rule, flat_prefix(rule))
-        if copies and not any(build_facts.sources_under(c) for c in copies):
-            shown = ", ".join(c.relative_to(root).as_posix() for c in copies[:3])
-            dropped.append((finding.upstream_name, shown))
+        where = root / finding.directory if finding.directory not in (".", "") else root
+        copies = _marker_copies(where, rule, flat_prefix(rule))
+        if where in copies or not copies or any(build_facts.sources_under(c)
+                                                for c in copies):
+            kept.append(finding)
             continue
-        kept.append(finding)
+        shown = ", ".join(c.relative_to(root).as_posix() for c in copies[:3])
+        dropped.append((finding.upstream_name, shown))
     return kept, dropped
+
+
+def _found_by_containment(finding: Finding) -> bool:
+    """Identified because a directory contains the component's functions."""
+    return finding.version_source == "functions" or any(
+        e.technique is Technique.AST_FINGERPRINT and "functions of" in e.summary
+        for e in finding.evidence)
 
 
 def _marker_copies(root: Path, rule: Rule, prefix: Optional[str]) -> List[Path]:
@@ -913,7 +929,7 @@ def _marker_copies(root: Path, rule: Rule, prefix: Optional[str]) -> List[Path]:
             if not hit.as_posix().endswith("/" + head):
                 continue
             base = Path(hit.as_posix()[:-len(head) - 1])
-            if base != root and all((base / m).is_file() for m in marker_set) \
+            if all((base / m).is_file() for m in marker_set) \
                     and not any(base == f or f in base.parents for f in found):
                 found.append(base)
     return found
