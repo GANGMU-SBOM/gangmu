@@ -116,7 +116,7 @@ gangmu scan ~/esp/my-project \
     --format cyclonedx -o sbom.json
 
 # 没有 compile_commands.json：读 IDE 工程，或者旁观一次真实构建
-gangmu scan ~/proj --project app.ewp --configuration Release   # IAR / Keil / Eclipse / CDK / SES / CS+
+gangmu scan ~/proj --project app.ewp --configuration Release   # 各家 IDE 见下文
 gangmu wrap -o compile_commands.json -- make -j8
 
 # 只有 sdkconfig 或 Zephyr 的 .config：配置里关掉的组件不进 SBOM（自动读取根目录或 build/ 下的，
@@ -151,6 +151,24 @@ CONF  COMPONENT  VERSION  SRC     DIRECTORY                NOTES
 看到规则没提的许可证时，在 SBOM 里加 `gangmu:observedLicenses` 和 `gangmu:licenseDiffersFromRule` 两个属性，不替你选。
 规则没有许可证的组件，用目录里自己声明的。LICENSE 文本只认 Apache-2.0、MIT、BSD、ISC、Zlib、MPL-2.0、BSL-1.0 这几种措辞明确的，
 GPL 类只信 SPDX 文件头。`--no-licenses` 关闭。
+
+### 各家 IDE 工程
+
+没有 `compile_commands.json` 的嵌入式工程，用 `--project` 指向 IDE 工程（或其所在目录），只报告实际参与编译的文件里的组件；`--configuration` 选配置或目标。各家配置工具记录的 SDK 版本自动读取，无需参数。完整说明和示例见 [docs/IDE.md](docs/IDE.md)。
+
+| 厂商 / 生态 | IDE 或工具 | 用法 |
+|---|---|---|
+| 沁恒 WCH | MounRiver Studio | `--project xxx.wvproj` |
+| 平头哥、全志 | 剑池 CDK | `--project xxx.cdkproj` |
+| RT-Thread、兆易、雅特力、芯来 | RT-Thread Studio、GD32 Embedded Builder、AT32 IDE、Nuclei Studio（Eclipse 系） | `--project <工程目录>` |
+| Arm / Keil | Keil MDK、C51 | `--project xxx.uvprojx`，工作区 `xxx.uvmpw`；RTE 组件自动读取 |
+| IAR | Embedded Workbench | `--project xxx.ewp`，工作区 `xxx.eww` |
+| ST、NXP、TI、瑞萨、Infineon | STM32CubeIDE、MCUXpresso IDE、CCS、e2 studio、DAVE（Eclipse 系） | `--project <工程目录>` |
+| SEGGER | Embedded Studio | `--project xxx.emProject` |
+| Microchip | MPLAB X、Microchip Studio | `--project xxx.X`、`--project xxx.cproj` |
+| 瑞萨 | CS+ | `--project xxx.mtpj` |
+| ESP-IDF、Zephyr、nRF Connect、CLion、VS Code | CMake | `--compile-db build/compile_commands.json` |
+| 配置工具（自动） | STM32CubeMX `.ioc`、TI SysConfig `.syscfg`、Silicon Labs `.slcp`、ModusToolbox `.mtb`、MCUXpresso SDK 清单、瑞萨 FSP / Smart Configurator | 报告所用 SDK 及版本 |
 
 ### 在 CI 里用
 

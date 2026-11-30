@@ -14,6 +14,14 @@
 * **修复：Keil 和 IAR 按组排除。** Keil 整组不参与构建时，组内值为 2（随组）的文件随之排除；IAR 对某个配置排除一个组时，组内（含嵌套组）的文件随之排除。以前只看文件自身的设置。
 * **修复：有构建事实时，只由未参与构建的副本引起的上层目录匹配不再报告。** 0.25.0 只处理扫描根目录；现在任何不是该组件本身的目录都适用，例如项目只用 nRF5 SDK 的其他部分、从不编译其中的 FatFs 时，不再把整个 SDK 目录报告为 FatFs。
 * **新增：识别国内 MCU 厂商的外设库及其版本。** 从器件头文件的版本宏读出：沁恒 CH32（`__CH32V30x_STDPERIPH_VERSION_MAIN/SUB`）、国民技术 N32、极海 APM32、雅特力 AT32、小华（华大）HC32 的 DDL、兆易创新 GD32（头文件注释里的 `\version …, V1.0.0, firmware for GD32VF103`），以及 ST 的老标准外设库（SPL）。每个库按厂商名报告在库所在目录（`Peripheral`、`*_Firmware_Library` 等），版本是厂商自己的发布号，不声称 CPE。以前这些库要么不进 SBOM，要么只作为“未知代码”出现：沁恒 CH32V307 的 MounRiver 示例以前识别 0 个组件，现在报告 CH32V30x 标准外设库 3.2。
+* **新增：读取国外大厂 IDE 和配置工具。** `--project` 现在还支持 Microchip MPLAB X（`*.X` 目录或 `nbproject/configurations.xml`，含按配置排除）和 Microchip Studio / Atmel Studio（`.cproj`）。各家配置工具记录的 SDK 版本扫描时自动读取：
+  * STM32CubeMX `.ioc`：STM32Cube 固件包（如 STM32CubeF4 1.27.1），以及启用了但源码没生成进树的中间件（FreeRTOS、FatFs、LwIP、Mbed TLS、USB 库、ThreadX 系列）；
+  * TI SysConfig `.syscfg`：生成它的 SDK（SimpleLink、MSPM0 等）；
+  * Silicon Labs `.slcp`：Simplicity SDK / Gecko SDK；
+  * Infineon ModusToolbox `deps/*.mtb`、`libs/*.mtb`：每个依赖库及锁定的标签，厂商分支标签（如 mcuboot `v1.9.1-cypress`）按原样报告；
+  * NXP MCUXpresso SDK 清单：SDK 版本；
+  * Microchip Studio 的 `<AsfVersion>`：Atmel Software Framework 版本。
+* **文档：各家 IDE 的用法。** README 新增“各家 IDE 工程”一节，[docs/IDE.md](IDE.md)（英文 [IDE.en.md](IDE.en.md)）按国内厂商、国外厂商、配置工具列出每种 IDE 传什么、读出什么，并附示例。
 
 ## 0.25.0
 * **新增：读取瑞萨 Smart Configurator（RX、RL78）的 `.scfg`。** 工程选中的每个 FIT 模块（`r_bsp 5.52`、`r_sci_rx 3.40` ……）按它的版本报告，位置是生成代码的 `src/smc_gen/<模块>`；工程通过 `.project` 路径变量从别处链接生成代码时（瑞萨自己的套件就是这样），也能找到。封装第三方产品的模块按那个产品报告：`r_emwin_rx 6.22.1.00` 报告为 SEGGER emWin，版本注明是瑞萨模块的版本。没有生成代码的模块按配置报告；有构建事实时，只报告这次构建所属工程的配置。瑞萨 RX72N Envision Kit 的 `aws_demos` 用 `--project` 扫描识别 50 个组件，以前 27 个（新增 23 个 FIT 模块和 SEGGER emWin，去掉一条误报的 lwIP）。

@@ -562,6 +562,56 @@ def parse_workspace(path: Path, configuration: Optional[str] = None) -> ProjectP
     return out
 
 
+
+def parse_mplabx(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """Microchip MPLAB X ``nbproject/configurations.xml`` (a ``*.X`` project).
+
+    Files are ``<itemPath>`` entries, relative to the ``*.X`` directory, in logical
+    folders; a configuration leaves one out with ``<item path=... ex="true">``.
+    """
+    path = Path(path)
+    if path.is_dir():
+        path = path / "nbproject" / "configurations.xml"
+    root = ET.parse(path).getroot()
+    project_dir = path.resolve().parent.parent           # the *.X directory
+    out = ProjectParse(kind="mplabx", project=path, configuration=configuration)
+    confs = root.findall("./confs/conf")
+    chosen = next((c for c in confs if c.get("name") == configuration), None) if \
+        configuration else (confs[0] if confs else None)
+    if chosen is not None:
+        out.configuration = chosen.get("name")
+    excluded = set()
+    if chosen is not None:
+        excluded = {(i.get("path") or "").replace("\\", "/") for i in chosen.iter("item")
+                    if (i.get("ex") or "").lower() == "true"}
+    for item in root.iter("itemPath"):
+        raw = (item.text or "").strip()
+        resolved = _resolve(raw, project_dir, {}) if raw else None
+        if resolved is None or resolved.suffix.lower() not in _SOURCE_SUFFIXES:
+            continue
+        (out.excluded if raw.replace("\\", "/") in excluded else out.sources).append(resolved)
+    return out
+
+
+def parse_atmel_cproj(path: Path, configuration: Optional[str] = None) -> ProjectParse:
+    """Microchip Studio / Atmel Studio ``.cproj`` (MSBuild).
+
+    ``<Compile Include="...">`` names each file the project builds, relative to it.
+    """
+    path = Path(path)
+    root = ET.parse(path).getroot()
+    project_dir = path.resolve().parent
+    out = ProjectParse(kind="microchip-studio", project=path, configuration=configuration)
+    for el in root.iter():
+        if el.tag.rsplit("}", 1)[-1] != "Compile":
+            continue
+        raw = el.get("Include") or ""
+        resolved = _resolve(raw, project_dir, {}) if raw else None
+        if resolved is not None and resolved.suffix.lower() in _SOURCE_SUFFIXES:
+            out.sources.append(resolved)
+    return out
+
+
 PARSERS: Dict[str, Callable[..., ProjectParse]] = {
     ".ewp": parse_iar_ewp,
     ".uvprojx": parse_keil_uvprojx,
@@ -572,6 +622,8 @@ PARSERS: Dict[str, Callable[..., ProjectParse]] = {
     ".cdkproj": parse_cdk_project,
     ".emproject": parse_emproject,
     ".mtpj": parse_cs_plus,
+    ".cproj": parse_atmel_cproj,          # Microchip / Atmel Studio
+    "configurations.xml": parse_mplabx,   # MPLAB X: nbproject/configurations.xml
     ".uvmpw": parse_workspace,
     ".eww": parse_workspace,
 }
@@ -604,16 +656,18 @@ def _parse_project(path: Path, configuration: Optional[str] = None) -> ProjectPa
         for name in (".cproject", ".project"):
             if (path / name).is_file():
                 return parse_ccs_project(path, configuration)
+        if (path / "nbproject" / "configurations.xml").is_file():
+            return parse_mplabx(path, configuration)
         for suffix in (".uvmpw", ".eww", ".ewp", ".uvprojx", ".uvproj", ".cdkproj",
-                       ".emProject", ".mtpj"):
+                       ".emProject", ".mtpj", ".cproj"):
             found = sorted(path.glob(f"*{suffix}"))
             if found:
                 return PARSERS[suffix.lower()](found[0], configuration)
         raise ValueError(f"no IDE project found in {path} (looked for Eclipse CDT, Keil, "
-                         "IAR, CDK, SEGGER Embedded Studio and CS+ projects)")
+                         "IAR, CDK, SEGGER Embedded Studio, CS+, MPLAB X and Microchip "
+                         "Studio projects)")
     # ``.cproject`` and ``.project`` are dot-files, so they have no suffix.
-    key = path.suffix.lower() or path.name.lower()
-    parser = PARSERS.get(key)
+    parser = PARSERS.get(path.name.lower()) or PARSERS.get(path.suffix.lower())
     if parser is None:
         raise ValueError(
             f"unsupported project file: {path.name}. Supported: "

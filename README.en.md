@@ -98,7 +98,7 @@ pip install gangmu-sbom                              # or: pipx install gangmu-s
 gangmu init                                          # product, manufacturer, markets, support period
 gangmu scan . --compile-db build/compile_commands.json \
               --link-map build/firmware.map --format cyclonedx -o sbom.json
-gangmu scan . --project app.ewp --configuration Release   # IAR / Keil / Eclipse / CDK / SES / CS+ instead
+gangmu scan . --project app.ewp --configuration Release   # or a vendor IDE project, see below
 gangmu wrap -o compile_commands.json -- make -j8          # or watch a real build
 # Licences: the rule's upstream licence wins; SPDX-License-Identifier headers and top-level LICENSE files are read too,
 # and a licence the rule does not mention is flagged (gangmu:observedLicenses / gangmu:licenseDiffersFromRule), never silently chosen.
@@ -127,6 +127,24 @@ gangmu report CVE-2027-12345 --regime cn-miit --vex vex.json        # China MIIT
 Output is CycloneDX 1.6 with `pedigree` for vendor forks and
 `evidence.identity` carrying every technique and its confidence (SPDX 2.3 is
 also available). No finding claims certainty: confidence is capped at 0.95.
+
+### Vendor IDE projects
+
+For an embedded project with no `compile_commands.json`, point `--project` at the IDE project (or its directory) and only the components in files the build compiles are reported; `--configuration` picks the configuration or target. The SDK releases vendors' configurators record are read with no option. Every IDE, with examples: [docs/IDE.en.md](docs/IDE.en.md).
+
+| Vendor / ecosystem | IDE or tool | Use |
+|---|---|---|
+| WCH | MounRiver Studio | `--project app.wvproj` |
+| T-Head, Allwinner | CDK | `--project app.cdkproj` |
+| RT-Thread, GigaDevice, Artery, Nuclei | RT-Thread Studio, GD32 Embedded Builder, AT32 IDE, Nuclei Studio (Eclipse) | `--project <project directory>` |
+| Arm / Keil | Keil MDK, C51 | `--project app.uvprojx`, workspace `app.uvmpw`; RTE components read too |
+| IAR | Embedded Workbench | `--project app.ewp`, workspace `app.eww` |
+| ST, NXP, TI, Renesas, Infineon | STM32CubeIDE, MCUXpresso IDE, CCS, e2 studio, DAVE (Eclipse) | `--project <project directory>` |
+| SEGGER | Embedded Studio | `--project app.emProject` |
+| Microchip | MPLAB X, Microchip Studio | `--project app.X`, `--project app.cproj` |
+| Renesas | CS+ | `--project app.mtpj` |
+| ESP-IDF, Zephyr, nRF Connect, CLion, VS Code | CMake | `--compile-db build/compile_commands.json` |
+| Configurators (automatic) | STM32CubeMX `.ioc`, TI SysConfig `.syscfg`, Silicon Labs `.slcp`, ModusToolbox `.mtb`, MCUXpresso SDK manifest, Renesas FSP / Smart Configurator | the SDK used and its release |
 
 ### In CI
 
