@@ -144,6 +144,9 @@ For an embedded project with no `compile_commands.json`, point `--project` at th
 | Microchip | MPLAB X, Microchip Studio | `--project app.X`, `--project app.cproj` |
 | Renesas | CS+ | `--project app.mtpj` |
 | ESP-IDF, Zephyr, nRF Connect, CLion, VS Code | CMake | `--compile-db build/compile_commands.json` |
+| Automotive, medical, aerospace | Green Hills MULTI | `--project app.gpj` |
+| Automotive AUTOSAR | Vector MICROSAR, EB tresos, ETAS, MCAL suppliers | each basic-software module and its release, read automatically (`*.arxml`, tresos plugins, DaVinci `.dpa`) |
+| Aerospace, industrial | Wind River Workbench (VxWorks), ACOINFO RealEvo-IDE (SylixOS), AURIX/TASKING | `--project <project directory>`; the VxWorks release and SylixOS kernel read automatically |
 | Configurators (automatic) | STM32CubeMX `.ioc`, TI SysConfig `.syscfg`, Silicon Labs `.slcp`, ModusToolbox `.mtb`, MCUXpresso SDK manifest, Renesas FSP / Smart Configurator | the SDK used and its release |
 
 ### In CI

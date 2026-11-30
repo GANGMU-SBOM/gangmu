@@ -594,7 +594,8 @@ def _apply_declarations(root: Path, findings: List[Finding], rulebase: RuleBase,
             # Same test discovery applies to every other candidate.
             continue
         if (decl.manifest_only and (decl.ecosystem in ("renesas-fsp", "renesas-smc",
-                                                       "vendor-tool")
+                                                       "vendor-tool", "autosar",
+                                                       "rtos-platform")
                                     or decl.source.endswith((".uvprojx", ".uvproj")))
                 and build_facts and build_facts.compiled
                 and not build_facts.sources_under((root / decl.source).parent)):
@@ -751,7 +752,8 @@ def _spliced(cpe: Optional[str], version: Optional[str]) -> Optional[str]:
 
 def _declaration_summary(decl: Declaration) -> str:
     what = decl.name + (f" {decl.version}" if decl.version else "")
-    if decl.ecosystem in ("renesas-fsp", "renesas-smc", "mcu-library", "vendor-tool") and decl.description:
+    if decl.ecosystem in ("renesas-fsp", "renesas-smc", "mcu-library", "vendor-tool",
+                          "autosar", "rtos-platform") and decl.description:
         return decl.description
     if decl.ecosystem == "vendor-sdk":
         return (f"{decl.source} states {what}, released by {decl.supplier}; the "

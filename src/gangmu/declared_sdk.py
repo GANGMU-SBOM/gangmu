@@ -80,6 +80,15 @@ SDKS: Tuple[SdkSpec, ...] = (
         version_file="src/infra/infra_defs.h",
         patterns={"v": r'#define\s+IOTX_SDK_VERSION\s+"([^"]+)"'}, template="{v}"),
     SdkSpec(
+        # 翼辉 SylixOS, the kernel a SylixOS base project (RealEvo-IDE) builds from source:
+        # k_kernel.h defines __SYLIXOS_VERSION as __SYLIXOS_MAKEVER(1, 8, 3).
+        name="SylixOS", supplier="ACOINFO (翼辉信息)",
+        url="https://github.com/acoinfo/sylixos", license="",
+        markers=("SylixOS/kernel/include/k_kernel.h", "SylixOS/kernel"),
+        version_file="SylixOS/kernel/include/k_kernel.h",
+        patterns={"v": r"__SYLIXOS_VERSION\s+__SYLIXOS_MAKEVER\(\s*(\d+\s*,\s*\d+\s*,\s*\d+)"},
+        template="{v}"),
+    SdkSpec(
         # The release number is the newest heading of the SDK's CHANGELOG.md.
         # The repository carries no licence file, so none is claimed.
         name="Tuya IoTOS Embedded SDK", supplier="Tuya Smart",
@@ -119,5 +128,5 @@ def _version(path: Path, spec: SdkSpec):
         m = re.search(pattern, text)
         if not m:
             return None
-        parts[key] = m.group(1)
+        parts[key] = re.sub(r"\s*,\s*", ".", m.group(1))     # "1, 8, 3" -> "1.8.3"
     return spec.template.format(**parts)
