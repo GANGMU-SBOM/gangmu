@@ -750,7 +750,7 @@ def _spliced(cpe: Optional[str], version: Optional[str]) -> Optional[str]:
 
 def _declaration_summary(decl: Declaration) -> str:
     what = decl.name + (f" {decl.version}" if decl.version else "")
-    if decl.ecosystem in ("renesas-fsp", "renesas-smc") and decl.description:
+    if decl.ecosystem in ("renesas-fsp", "renesas-smc", "mcu-library") and decl.description:
         return decl.description
     if decl.ecosystem == "vendor-sdk":
         return (f"{decl.source} states {what}, released by {decl.supplier}; the "
