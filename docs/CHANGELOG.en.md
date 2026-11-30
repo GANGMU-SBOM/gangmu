@@ -2,7 +2,7 @@
 
 What each release added and what was measured at the time, newest first. For the current capabilities see the [README](../README.en.md); for Chinese-ecosystem coverage see [CHINA.md](CHINA.md).
 
-## Unreleased
+## 0.26.0
 * **New: more IDE projects can be read with `--project` for the files they build.** All are common in Chinese chip vendors' SDKs and could not be read before:
   * T-Head CDK (`.cdkproj`: XuanTie RISC-V, Allwinner);
   * SEGGER Embedded Studio (`.emProject`, including dynamic folders with filters, and files and folders excluded per configuration);

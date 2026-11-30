@@ -2,7 +2,7 @@
 
 这里记录各版本新增的能力和当时的评测结果，按版本倒序。当前能力总览见 [README](../README.md)，各家国产生态的覆盖见 [CHINA.md](CHINA.md)。
 
-## Unreleased
+## 0.26.0
 * **新增：更多 IDE 工程可以用 `--project` 读出实际编译的文件。** 都是在国内芯片厂商 SDK 里常见、以前读不了的格式：
   * 平头哥剑池 CDK（`.cdkproj`，玄铁 RISC-V、全志等）；
   * SEGGER Embedded Studio（`.emProject`，含按目录、过滤条件动态加入的文件，以及按配置排除的文件和目录）；
