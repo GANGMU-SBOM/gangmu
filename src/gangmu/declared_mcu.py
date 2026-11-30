@@ -111,9 +111,9 @@ def _read_header(path: Path) -> Optional[Tuple[str, str, str, str]]:
             family = _family(fam, path)
             return prefix, family, kinds[fam], ".".join(str(n) for n in numbers)
     if prefix == "gd32":
-        m = _GD32.search(text)
-        if m:
-            return prefix, m.group("fam").upper(), "STDPERIPH", m.group("v")
+        doc = _GD32.search(text)
+        if doc:
+            return prefix, doc.group("fam").upper(), "STDPERIPH", doc.group("v")
     return None
 
 
