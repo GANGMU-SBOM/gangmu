@@ -2,7 +2,7 @@
 
 What each release added and what was measured at the time, newest first. For the current capabilities see the [README](../README.en.md); for Chinese-ecosystem coverage see [CHINA.md](CHINA.md).
 
-## Unreleased
+## 0.27.0
 * **New: automotive, aerospace and industrial toolchains.**
   * Green Hills MULTI: `--project app.gpj` reads the top-level workspace and every sub-project (`[Program]`, `[Library]`), files located by `:sourceDir=`, the compiler's own files left out. ThreadX's own Green Hills workspace gives 578 sources.
   * AUTOSAR basic software, read automatically: each vendor's BSW module descriptions (`BSW-IMPLEMENTATION` in `*.arxml`: module, software version, vendor, AUTOSAR release), EB tresos module plugins (`plugin.xml`), and the MICROSAR delivery a Vector DaVinci project (`*.dpa`) names; each module release once, at its sources where they are. Vector MICROSAR gives Can 6.06.02 and WdgM 6.00.01; TI's MCAL 25 modules.

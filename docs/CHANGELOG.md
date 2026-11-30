@@ -2,7 +2,7 @@
 
 这里记录各版本新增的能力和当时的评测结果，按版本倒序。当前能力总览见 [README](../README.md)，各家国产生态的覆盖见 [CHINA.md](CHINA.md)。
 
-## Unreleased
+## 0.27.0
 * **新增：汽车、航空航天、工业的工具链。**
   * Green Hills MULTI：`--project xxx.gpj` 读顶层工作区和各子工程（`[Program]`、`[Library]`），按 `:sourceDir=` 定位文件，编译器自带的文件不算。ThreadX 官方的 Green Hills 工作区读出 578 个源文件。
   * AUTOSAR 基础软件：自动读取各家模块描述（`*.arxml` 里的 `BSW-IMPLEMENTATION`）中的模块、软件版本、厂商、AUTOSAR 版本，以及 EB tresos 模块插件（`plugin.xml`）和 Vector DaVinci 工程（`*.dpa`）记录的 MICROSAR 交付包；同一模块版本只报告一次，优先报告源码所在位置。在 Vector MICROSAR 上读出 Can 6.06.02、WdgM 6.00.01，在 TI 的 MCAL 上读出 25 个模块。
