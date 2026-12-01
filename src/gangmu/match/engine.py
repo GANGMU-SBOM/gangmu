@@ -583,10 +583,10 @@ class MatchEngine:
         owner = {key: i for i, keys in enumerate(sidecars) for key in keys}
         # Bundles a rule states (``identity.bundles``): where the copy is too large a part
         # of the host for the signatures to tell a bundle from a fork (SQLite in POCO).
-        by_id = {rule.id: rule for rule, _ in specs}
+        by_id = {getattr(rule, "id", None): rule for rule, _ in specs}
         declared = set()
         for rule, _ in specs:
-            for bundled in rule.bundles:
+            for bundled in getattr(rule, "bundles", None) or ():
                 other = by_id.get(bundled)
                 if other is None:
                     continue
