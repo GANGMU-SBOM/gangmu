@@ -623,7 +623,19 @@ def _apply_declarations(root: Path, findings: List[Finding], rulebase: RuleBase,
                                                   DECLARED_CONFIDENCE)
             if (decl.version_is_upstream and decl.version
                     and existing.version != decl.version):
-                if existing.version is None or existing.version_source in (
+                narrows = (existing.version is not None and "~" in existing.version
+                           and _in_range(decl.version, existing.version))
+                if narrows:
+                    # The functions give a span and the project's own manifest names
+                    # one release inside it (Tasmota's MFRC522: 1.4.3~1.4.9 and
+                    # library.json 1.4.7): the two agree, and the manifest is exact.
+                    existing.evidence.append(Evidence(
+                        technique=Technique.OTHER, confidence=0.0,
+                        summary=(f"{decl.source} declares {decl.version}, inside the "
+                                 f"span {existing.version} the code reads as: the "
+                                 "release is taken from the declaration"),
+                        locator=decl.source))
+                if narrows or existing.version is None or existing.version_source in (
                         None, "signature-reference"):
                     rule = _rule_by_id(rulebase, existing.rule_id)
                     existing.version = decl.version
@@ -968,6 +980,15 @@ def _drop_shadowing_ancestors(candidates: List[Finding]) -> List[Finding]:
                     shadowed.add(id(outer))
                     break
     return [f for f in candidates if id(f) not in shadowed]
+
+
+def _in_range(release: str, span: str) -> bool:
+    """Is *release* one of the releases the ``low~high`` *span* takes in? Not when
+    either end cannot be set against it."""
+    low, _, high = span.partition("~")
+    above = compare(release, low)
+    below = compare(release, high or low)
+    return above is not None and below is not None and above >= 0 and below <= 0
 
 
 def _distinct_releases(a: Optional[str], b: Optional[str]) -> bool:
