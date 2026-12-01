@@ -252,6 +252,12 @@ class Rule:
     binary_functions: Optional[FunctionSpec] = None
     """Per-function fingerprints (strings and constants a function uses) for finding the
     component's functions inside compiled images (``fprint.py``)."""
+    bundles: Tuple[str, ...] = ()
+    """Ids of the rules for libraries this component carries a copy of
+    (``identity.bundles``: POCO's ``Data/SQLite`` is SQLite). Function segmentation then
+    gives the functions they share to the bundled library, which the signatures alone
+    cannot decide when the copy is a large part of the host; see
+    ``MatchEngine.segment_rule_base``."""
     binary_banners: Tuple[str, ...] = ()
     """Regular expressions over a compiled image's bytes whose first group is a release of
     this component (``identity.binary_banners``): the text a library prints about itself."""
@@ -420,6 +426,15 @@ def _binary_functions_spec(raw_bf: Any, source_path: str) -> "FunctionSpec":
         file=str(_req(raw_bf, "file", source_path)), sha256=digest, format="fnprint",
         versions=_tuple(raw_bf.get("versions")), count=int(raw_bf.get("count", 0)),
         calibration=json.loads(json.dumps(calibration)))
+
+
+def _bundles(raw, source_path: str) -> Tuple[str, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list) or not all(isinstance(x, str) and "/" in x for x in raw):
+        raise RuleError(f"{source_path}: identity.bundles must be a list of rule ids "
+                        "(generic/sqlite)")
+    return tuple(raw)
 
 
 def _tuple(value: Any) -> Tuple[str, ...]:
@@ -656,6 +671,7 @@ def rule_from_dict(data: Mapping[str, Any], source_path: str = "") -> Rule:
         binary_functions=bf_spec,
         binary_functions_more=tuple(bf_specs[1:]),
         binary_banners=_binary_banners(identity.get("binary_banners"), source_path),
+        bundles=_bundles(identity.get("bundles"), source_path),
         thresholds=thresholds,
         probes=tuple(probes),
         confidence_ceiling=ceiling,
