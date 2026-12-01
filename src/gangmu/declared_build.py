@@ -266,13 +266,22 @@ def _pio_installed(root: Path) -> Dict[str, Declaration]:
                         lic = meta.get("license")
                     else:
                         meta = None
-                if meta is None and "library.properties" in files:
+                if "library.properties" in files and (meta is None or not version or not name):
+                    # Arduino's own manifest. A library.json written only for the
+                    # PlatformIO registry often leaves the version (or name) out
+                    # (LiquidCrystal_I2C, XPT2046_Touchscreen): this one still says it.
                     props = dict(
                         line.split("=", 1) for line in
                         _read(here / "library.properties").splitlines() if "=" in line)
-                    name, version = props.get("name"), props.get("version")
-                    url, lic = props.get("url"), None
-                    meta = props
+                    props = {k.strip(): v.strip() for k, v in props.items()}
+                    if meta is None:
+                        name, version = props.get("name"), props.get("version")
+                        url, lic = props.get("url"), None
+                        meta = props
+                    else:
+                        name = name or props.get("name")
+                        version = version or props.get("version")
+                        url = url or props.get("url")
                 if not meta or not name:
                     continue
                 key = str(name).strip().lower()

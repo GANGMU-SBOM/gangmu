@@ -292,3 +292,19 @@ def test_a_project_root_with_a_licence_is_not_a_library_dropped_loose_in_it(tmp_
     found = _scan(tmp_path / "rules", tree, tmp_path)["findings"]
     assert [(f["directory"], f["files"]) for f in found] == [
         ("app", ["app/tinylib.c", "app/tinylib.h", "app/tinylib_util.c"])]
+
+
+def test_a_vendor_sdk_declared_at_the_root_holds_back_none_of_its_files(tmp_path):
+    # LuatOS states its own release at the scan root. That names the product; the
+    # libraries copied in among its files (lua/, a sqlite3.c with no licence beside
+    # it) are still to be found.
+    lib = {"tinylib.c": _code(100, 9), "tinylib_util.c": _code(200, 3)}
+    _rule(tmp_path / "rules", "tinylib", lib)
+    tree = tmp_path / "tree"
+    _tree(tree, {**APP, **{f"app/{n}": t for n, t in lib.items()},
+                 "luat/include/luat_base.h": '#define LUAT_VERSION "26.04"\n',
+                 "lua/lvm.c": "int lua_vm(void) { return 0; }\n"})
+    data = _scan(tmp_path / "rules", tree, tmp_path)
+    found = {(f["rule_id"], f["directory"]) for f in data["findings"]}
+    assert ("declared/vendor-sdk/LuatOS", ".") in found
+    assert ("test/tinylib", "app") in found

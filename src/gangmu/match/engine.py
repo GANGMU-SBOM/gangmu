@@ -43,6 +43,7 @@ from ..dirprint import (DEFAULT_EXCLUDE, DEFAULT_INCLUDE, DirectoryPrint,
 from ..fingerprint import DEFAULT_K as DEFAULT_K_FALLBACK
 from ..fingerprint import DEFAULT_WINDOW as DEFAULT_WINDOW_FALLBACK
 from ..fnsig import infer_version, infer_version_subset, intersects
+from ..vuln.version import compare
 from ..core.globbing import compile_any, matches_suffix
 from ..manifest import ManifestFacts, read_manifest
 from ..model import Evidence, Finding, Technique
@@ -665,6 +666,21 @@ class MatchEngine:
                 identity = max(identity, fn_identity)
                 if fn_version and version_source != "anchor":
                     version, version_source = fn_version, "functions"
+                elif (fn_version and version is not None and not shared
+                      and _anchor_partial(rule) and not _includes(fn_version, version)):
+                    # The rule records the anchored file's hash for one release only
+                    # (most generated rules hash their newest), so the same bytes may
+                    # have shipped in the releases before it. Where the functions name
+                    # other releases, the file is one those left unchanged: MFRC522
+                    # 1.4.7's MFRC522Extended.h is 1.4.12's, byte for byte.
+                    evidence.append(Evidence(
+                        technique=Technique.OTHER, confidence=0.0,
+                        summary=(f"rule {rule.id} records the anchored file's hash for "
+                                 f"{version} only, and the functions read as "
+                                 f"{fn_version}: the file is taken to be one those "
+                                 f"releases ship unchanged"),
+                        locator=rel))
+                    version, version_source = fn_version, "functions"
 
         # --- tier 2b: whole-tree similarity (fallback) ------------------
         similarity = None
@@ -1180,6 +1196,27 @@ def _narrow_range(rule: Rule, version: str, probed: str) -> Optional[str]:
     if not kept or len(kept) == len(span):
         return None
     return kept[0] if len(kept) == 1 else f"{kept[0]}~{kept[-1]}"
+
+
+def _anchor_partial(rule: Rule) -> bool:
+    """Do the rule's anchors leave out releases its functions record? Then a file
+    matching one release's anchor may be that file in another release too."""
+    if rule.functions is None or not rule.functions.versions:
+        return False
+    anchored = {v for anchor in rule.anchors for v in anchor.sha256}
+    return not set(rule.functions.versions) <= anchored
+
+
+def _includes(text: str, release: str) -> bool:
+    """Does a reported version (a release or a ``low~high`` range) take in *release*?
+    Unorderable versions count as taking it in: nothing is overridden on a guess."""
+    low, _, high = text.partition("~")
+    high = high or low
+    above = compare(release, low)
+    below = compare(release, high)
+    if above is None or below is None:
+        return True
+    return above >= 0 and below <= 0
 
 
 def _recorded_versions(rule: Rule) -> set:
