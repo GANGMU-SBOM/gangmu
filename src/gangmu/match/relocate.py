@@ -99,6 +99,8 @@ def _spread(root: Path, store: AnalysisStore, finding: Finding,
     ``OWN_SHARE`` of what the directory's files hold (it is the copy) or too few."""
     base = finding.directory.strip("/") or "."
     directory = root if base == "." else root / base
+    if rule.functions is None:
+        return None
     try:
         sig = rule.functions.load()
     except Exception:                                   # noqa: BLE001
