@@ -21,6 +21,7 @@ from .analysis import AnalysisStore
 from .fingerprint import DEFAULT_K, DEFAULT_WINDOW
 from .match.engine import MatchEngine, PrintCache
 from .match.loose import find_loose
+from .match.relocate import relocate
 from .model import Evidence, Finding, ScanResult, Technique
 from .rules.loader import RuleBase
 from .rules.resolve import resolve
@@ -176,6 +177,9 @@ def _scan(root: Path, rulebase: RuleBase, build_facts: Optional[BuildFacts],
 
     if options.stats is not None:
         options.stats.update(engine.stats)
+    # A claim made only because the copy lies somewhere below the directory goes to
+    # the copy, where it competes with nothing else for the directory.
+    raw = relocate(root, engine, store, raw, rulebase)
     raw = _drop_shadowing_ancestors(raw)
     findings = resolve(raw, specificity)
     findings = _drop_nested_duplicates(findings)

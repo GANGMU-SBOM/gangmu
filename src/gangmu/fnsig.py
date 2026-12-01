@@ -235,6 +235,11 @@ class FunctionSignature:
         return self._lru("abstract", lambda: frozenset(self.abstract_hashes))
 
     @property
+    def abstract_borrowed(self) -> FrozenSet[int]:
+        """Abstract hashes segmentation marked as another rule's."""
+        return frozenset(self._abstract_borrowed)
+
+    @property
     def application_hashes(self) -> FrozenSet[int]:
         """Functions that identify this component, nested code removed.
 
