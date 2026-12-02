@@ -2,6 +2,17 @@
 
 What each release added and what was measured at the time, newest first. For the current capabilities see the [README](../README.en.md); for Chinese-ecosystem coverage see [CHINA.md](CHINA.md).
 
+## 0.28.0
+* **Blind test:** the engine was checked on three real trees never used for tuning: MicroPython v1.24.1 (22 submodules, versions from their git tags), LuatOS, and Tasmota (121 Arduino libraries, versions from their manifests). The fixes below come from it.
+* **Fixed: a product or SDK declaration at the scan root no longer holds back the loose-file pass.** A declaration such as `LuatOS 26.04` made the whole tree count as identified, so the third-party code not in a directory of its own was lost; LuatOS now gives Lua 5.3.6.
+* **New: a claim made at a directory that only encloses the copy goes to the copy.** A component whose own directory is not a candidate (no licence file, manifest or expected name) was found only at an ancestor, competing with every other such claim for the one result a directory keeps. Where the ancestor is mostly other code and one subdirectory holds 90% of the matched functions, the rule is put to that subdirectory and reported there; where the copy was found below already, the enclosing claim is dropped.
+* **New: rules can state which libraries their project bundles (`identity.bundles`).** When the copy is a large part of the host (SQLite is a fifth of POCO, two fifths of WCDB) the signatures cannot tell a bundle from a fork, so the shared code was nobody's and the bundled library could not be found by its code. A host rule may now say so; older versions ignore the key. See [RULE-FORMAT.md](RULE-FORMAT.md).
+* **Fixed: an anchor recorded for one release no longer pins it.** Generated rules mostly hash their newest release's files only (969 of 1110 rules with anchors), and an older release with the file unchanged matches too. Where the functions name other releases they now win: Tasmota's MFRC522 1.4.7 was reported as 1.4.12.
+* **New: a release a manifest declares inside the span the code gives narrows it to that release** (MFRC522: 1.4.3~1.4.9 and `library.json` 1.4.7 give 1.4.7). One outside the span is still left to a reviewer.
+* **Fixed: STM32Cube HAL and CMSIS device files are reported for every copy**, not only the first of a name; the `UL` suffix, the L4 HAL macros without `__` and the `DEVICE_VERSION` spelling are read. MicroPython's stm32lib gains the F4, H7, L0, L4 and WB HAL and the F0 and H7 CMSIS.
+* **Fixed: a PlatformIO/Arduino `library.json` without a version takes it from the `library.properties` beside it.**
+* **Benchmark:** gangmu-bench recall 100% (262/262), precision 100% (no false positives), version exact 90.5% (was 89.8%).
+
 ## 0.27.0
 * **New: automotive, aerospace and industrial toolchains.**
   * Green Hills MULTI: `--project app.gpj` reads the top-level workspace and every sub-project (`[Program]`, `[Library]`), files located by `:sourceDir=`, the compiler's own files left out. ThreadX's own Green Hills workspace gives 578 sources.

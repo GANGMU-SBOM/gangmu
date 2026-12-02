@@ -128,3 +128,55 @@ def test_a_lowercase_v_heading_is_read_and_the_highest_release_wins(tmp_path):
               "V1.2.0 / 26-June-2019"))
     found = read_stm32cube(tmp_path)
     assert [(d.name, d.version) for d in found] == [("stm32wbxx_hal_driver", "1.3.0")]
+
+
+def test_every_copy_of_a_driver_is_reported_with_its_own_release(tmp_path):
+    # MicroPython's lib/stm32lib carries the F4 HAL 1.7.1, BTstack's port beside it
+    # an older copy of its own: one entry per copy, not one per name.
+    hal = "#define __STM32F4xx_HAL_VERSION_MAIN   (0x01U)\n" \
+          "#define __STM32F4xx_HAL_VERSION_SUB1   (0x%02XU)\n" \
+          "#define __STM32F4xx_HAL_VERSION_SUB2   (0x%02XU)\n" \
+          "#define __STM32F4xx_HAL_VERSION_RC     (0x00U)\n"
+    _w(tmp_path / "btstack/port/f4/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c",
+       hal % (7, 10))
+    _w(tmp_path / "stm32lib/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c", hal % (7, 1))
+    found = sorted((d.version, d.source) for d in read_stm32cube(tmp_path))
+    assert found == [
+        ("1.7.1", "stm32lib/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c"),
+        ("1.7.10", "btstack/port/f4/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal.c")]
+
+
+def test_the_other_macro_spellings_st_has_used(tmp_path):
+    # stm32h7xx_hal.c (UL suffix), stm32l4xx_hal.c (no leading underscores),
+    # stm32h7xx.h (CMSIS_DEVICE_VERSION) and an older stm32f0xx.h (DEVICE_VERSION, no U)
+    _w(tmp_path / "H7/Src/stm32h7xx_hal.c",
+       "#define __STM32H7xx_HAL_VERSION_MAIN   (0x01UL)\n"
+       "#define __STM32H7xx_HAL_VERSION_SUB1   (0x0BUL)\n"
+       "#define __STM32H7xx_HAL_VERSION_SUB2   (0x01UL)\n"
+       "#define __STM32H7xx_HAL_VERSION_RC     (0x00UL)\n")
+    _w(tmp_path / "L4/Src/stm32l4xx_hal.c",
+       "#define STM32L4XX_HAL_VERSION_MAIN   (0x01U)\n"
+       "#define STM32L4XX_HAL_VERSION_SUB1   (0x0DU)\n"
+       "#define STM32L4XX_HAL_VERSION_SUB2   (0x00U)\n"
+       "#define STM32L4XX_HAL_VERSION_RC     (0x00U)\n")
+    _w(tmp_path / "CMSIS/STM32H7xx/Include/stm32h7xx.h",
+       "#define __STM32H7xx_CMSIS_DEVICE_VERSION_MAIN   (0x01)\n"
+       "#define __STM32H7xx_CMSIS_DEVICE_VERSION_SUB1   (0x0A)\n"
+       "#define __STM32H7xx_CMSIS_DEVICE_VERSION_SUB2   (0x02)\n")
+    _w(tmp_path / "CMSIS/STM32F0xx/Include/stm32f0xx.h",
+       "#define __STM32F0_DEVICE_VERSION_MAIN   (0x02)\n"
+       "#define __STM32F0_DEVICE_VERSION_SUB1   (0x03)\n"
+       "#define __STM32F0_DEVICE_VERSION_SUB2   (0x01)\n")
+    found = sorted((d.name, d.version) for d in read_stm32cube(tmp_path))
+    assert found == [("stm32f0xx_cmsis_device", "2.3.1"),
+                     ("stm32h7xx_cmsis_device", "1.10.2"),
+                     ("stm32h7xx_hal_driver", "1.11.1"),
+                     ("stm32l4xx_hal_driver", "1.13.0")]
+
+
+def test_hal_macros_are_not_read_as_the_cmsis_device_release(tmp_path):
+    _w(tmp_path / "dev/Include/stm32f4xx.h",
+       "#define __STM32F4xx_HAL_VERSION_MAIN   (0x01U)\n"
+       "#define __STM32F4xx_HAL_VERSION_SUB1   (0x07U)\n"
+       "#define __STM32F4xx_HAL_VERSION_SUB2   (0x01U)\n")
+    assert read_stm32cube(tmp_path) == []

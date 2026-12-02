@@ -79,6 +79,21 @@ def test_platformio_installed_library_beats_the_ini(tmp_path):
     assert found["PubSubClient"].version == "2.8" and found["PubSubClient"].manifest_only
 
 
+def test_a_library_json_without_a_version_takes_it_from_library_properties(tmp_path):
+    # Tasmota's lib/lib_display/LiquidCrystal_I2C-1.1.3: library.json names the
+    # library and its repository; only library.properties says version=1.1.2.
+    _w(tmp_path / "platformio.ini", "[env:a]\nplatform = espressif32\n")
+    lib = tmp_path / "lib" / "LiquidCrystal_I2C-1.1.3"
+    _w(lib / "library.json", json.dumps({
+        "name": "LiquidCrystal_I2C",
+        "repository": {"type": "git",
+                       "url": "https://github.com/marcoschwartz/LiquidCrystal_I2C.git"}}))
+    _w(lib / "library.properties", "name=LiquidCrystal_I2C\nversion=1.1.2\n")
+    (decl,) = [d for d in read_platformio(tmp_path) if d.name == "LiquidCrystal_I2C"]
+    assert decl.version == "1.1.2" and decl.version_is_upstream
+    assert decl.upstream_url == "https://github.com/marcoschwartz/LiquidCrystal_I2C.git"
+
+
 def test_range_only_library_has_no_version(tmp_path):
     _w(tmp_path / "platformio.ini", "[env:a]\nlib_deps = Foo@^1.0\n")
     (decl,) = read_platformio(tmp_path)

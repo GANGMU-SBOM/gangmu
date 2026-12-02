@@ -43,6 +43,7 @@ from ..dirprint import (DEFAULT_EXCLUDE, DEFAULT_INCLUDE, DirectoryPrint,
 from ..fingerprint import DEFAULT_K as DEFAULT_K_FALLBACK
 from ..fingerprint import DEFAULT_WINDOW as DEFAULT_WINDOW_FALLBACK
 from ..fnsig import infer_version, infer_version_subset, intersects
+from ..vuln.version import compare
 from ..core.globbing import compile_any, matches_suffix
 from ..manifest import ManifestFacts, read_manifest
 from ..model import Evidence, Finding, Technique
@@ -527,6 +528,11 @@ class MatchEngine:
         other rule holding it bundles B; anything else (forks such as OpenSSL
         and Tongsuo, a library split out of another such as Mbed TLS and Mbed
         Crypto, generic code many rules happen to share) is still nobody's.
+
+        A bundle the signatures cannot show (the copy is a large part of the host:
+        SQLite's amalgamation is a fifth of POCO, two fifths of WCDB) is one the
+        host's rule states, ``identity.bundles``; a stated pair counts as a bundle
+        without the share tests, and the rest of the rule above still applies.
         """
         if self._segmented:
             return 0
@@ -574,8 +580,22 @@ class MatchEngine:
         shared = _repeated(chain.from_iterable(exact for exact, _, _ in contributors))
         abstract_shared = _repeated(chain.from_iterable(
             abstract for _, abstract, _ in contributors))
-        keep_exact, keep_abstract = _bundled_keep(contributors, shared, abstract_shared)
         owner = {key: i for i, keys in enumerate(sidecars) for key in keys}
+        # Bundles a rule states (``identity.bundles``): where the copy is too large a part
+        # of the host for the signatures to tell a bundle from a fork (SQLite in POCO).
+        by_id = {getattr(rule, "id", None): rule for rule, _ in specs}
+        declared = set()
+        for rule, _ in specs:
+            for bundled in getattr(rule, "bundles", None) or ():
+                other = by_id.get(bundled)
+                if other is None:
+                    continue
+                host_i = owner.get(rule.functions.sha256)
+                bundled_i = owner.get(other.functions.sha256)
+                if host_i is not None and bundled_i is not None and host_i != bundled_i:
+                    declared.add((host_i, bundled_i))
+        keep_exact, keep_abstract = _bundled_keep(contributors, shared, abstract_shared,
+                                                  declared)
         marked = 0
         for rule, signature in specs:
             i = owner.get(rule.functions.sha256)
@@ -664,6 +684,21 @@ class MatchEngine:
                 fn_identity, fn_version, version_range = outcome
                 identity = max(identity, fn_identity)
                 if fn_version and version_source != "anchor":
+                    version, version_source = fn_version, "functions"
+                elif (fn_version and version is not None and not shared
+                      and _anchor_partial(rule) and not _includes(fn_version, version)):
+                    # The rule records the anchored file's hash for one release only
+                    # (most generated rules hash their newest), so the same bytes may
+                    # have shipped in the releases before it. Where the functions name
+                    # other releases, the file is one those left unchanged: MFRC522
+                    # 1.4.7's MFRC522Extended.h is 1.4.12's, byte for byte.
+                    evidence.append(Evidence(
+                        technique=Technique.OTHER, confidence=0.0,
+                        summary=(f"rule {rule.id} records the anchored file's hash for "
+                                 f"{version} only, and the functions read as "
+                                 f"{fn_version}: the file is taken to be one those "
+                                 f"releases ship unchanged"),
+                        locator=rel))
                     version, version_source = fn_version, "functions"
 
         # --- tier 2b: whole-tree similarity (fallback) ------------------
@@ -1182,6 +1217,27 @@ def _narrow_range(rule: Rule, version: str, probed: str) -> Optional[str]:
     return kept[0] if len(kept) == 1 else f"{kept[0]}~{kept[-1]}"
 
 
+def _anchor_partial(rule: Rule) -> bool:
+    """Do the rule's anchors leave out releases its functions record? Then a file
+    matching one release's anchor may be that file in another release too."""
+    if rule.functions is None or not rule.functions.versions:
+        return False
+    anchored = {v for anchor in rule.anchors for v in anchor.sha256}
+    return not set(rule.functions.versions) <= anchored
+
+
+def _includes(text: str, release: str) -> bool:
+    """Does a reported version (a release or a ``low~high`` range) take in *release*?
+    Unorderable versions count as taking it in: nothing is overridden on a guess."""
+    low, _, high = text.partition("~")
+    high = high or low
+    above = compare(release, low)
+    below = compare(release, high)
+    if above is None or below is None:
+        return True
+    return above >= 0 and below <= 0
+
+
 def _recorded_versions(rule: Rule) -> set:
     """Every release the rule has a hash or function set for."""
     out = {v for anchor in rule.anchors for v in anchor.sha256}
@@ -1304,7 +1360,8 @@ BUNDLED_MIN_FUNCTIONS = 40
 BUNDLED_MIN_OF_LARGEST = 0.5
 
 
-def _bundled_keep(contributors, shared: set, abstract_shared: set):
+def _bundled_keep(contributors, shared: set, abstract_shared: set,
+                  declared: Optional[set] = None):
     """{contributor: hashes it keeps as its own} for the bundled side of each bundle.
 
     A contributor keeps a shared hash only when every other contributor holding it
@@ -1322,8 +1379,10 @@ def _bundled_keep(contributors, shared: set, abstract_shared: set):
                 if a != b:
                     pair.setdefault((a, b), []).append(h)
 
-    bundles: set = set()      # (host, bundled)
+    bundles: set = set(declared or ())      # (host, bundled); stated ones need no test
     for (a, b), common in pair.items():
+        if (a, b) in bundles:
+            continue
         # Fewer shared functions than the smallest release that can prove bundling would
         # need: no release of B can be inside A. Most pairs end here, cheaply.
         if len(common) < BUNDLED_SHARE * BUNDLED_MIN_FUNCTIONS:

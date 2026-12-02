@@ -266,9 +266,27 @@ kept    generic/clamav        bundles generic/zlib          1.2.11 182/194    0.
 ```
 
 `lineage` (each holds a whole release of the other) is a fork or a split and is
-right as it is. A `lost` copy is fixed in the host's rule: find where it keeps
-the copy and exclude that directory, then rebuild the signature with the same
-`--exclude`:
+right as it is. A `lost` copy is fixed in the host's rule, one of two ways.
+
+The quick one states the bundle. Segmentation then gives the shared functions to
+the bundled library without the share tests (needs gangmu 0.28.0; older versions
+ignore the key):
+
+```yaml
+identity:
+  bundles:                 # libraries this project carries a copy of
+  - generic/sqlite         # POCO's Data/SQLite: a fifth of POCO's functions
+```
+
+State only a copy you have seen in the host's tree (`gangmu rules bundled --rule
+<host> --tree <checkout>` finds it). Never state one for a fork or a split
+(`lineage`, OpenSSL and GmSSL): it would hand the fork's code to the other side.
+A partial copy the command does not list (mongoose's `tls_uecc.c` from
+micro-ecc) may be stated too.
+
+The other one also keeps the copy out of the host's own signature: find where it
+keeps the copy and exclude that directory, then rebuild the signature with the
+same `--exclude`:
 
 ```bash
 gangmu rules bundled --rule generic/dropbear --tree dropbear/   # a checkout of the host

@@ -36,13 +36,20 @@ ECOSYSTEM_STM32CUBE = "stm32cube"
 ECOSYSTEM_CMSIS_PACK = "cmsis-pack"
 SUPPLIER_ST = "STMicroelectronics"
 
+# ``__STM32F4xx_CMSIS_VERSION_MAIN (0x02U)``; the H7 header writes
+# ``__STM32H7xx_CMSIS_DEVICE_VERSION_MAIN (0x01)``, older F0 ones
+# ``__STM32F0_DEVICE_VERSION_MAIN (0x02)``.
 _CMSIS_MACRO = re.compile(
-    r"#define\s+__(STM32\w+?)_CMSIS_VERSION_(MAIN|SUB1|SUB2)\s+\(0x([0-9A-Fa-f]+)U?\)")
+    r"#define\s+_*(STM32[A-Za-z0-9]+?)_(?:CMSIS_)?(?:DEVICE_)?VERSION_(MAIN|SUB1|SUB2)"
+    r"\s+\(0x([0-9A-Fa-f]+)U?L?\)")
 _NOTES_TITLE = re.compile(
     r"<title>\s*Release Notes for (STM32\w+?)\s+(CMSIS|HAL)\b[^<]*</title>",
     re.IGNORECASE)
+# ``__STM32F4xx_HAL_VERSION_MAIN (0x01U)``; H7 writes ``(0x01UL)``, L4
+# ``STM32L4XX_HAL_VERSION_MAIN`` with no leading underscores.
 _HAL_MACRO = re.compile(
-    r"#define\s+__(STM32\w+?)_HAL_VERSION_(MAIN|SUB1|SUB2|RC)\s+\(0x([0-9A-Fa-f]+)U?\)")
+    r"#define\s+_*(STM32[A-Za-z0-9]+?)_HAL_VERSION_(MAIN|SUB1|SUB2|RC)"
+    r"\s+\(0x([0-9A-Fa-f]+)U?L?\)")
 # One heading per release, ``V1.2.0 / 26-June-2019``; ST writes the V in either case
 # (``v1.3.0`` is the newest entry of the STM32WB HAL notes), so the case is ignored
 # and the highest release is taken rather than the first one.
@@ -78,7 +85,9 @@ def _st_decl(name: str, version: Optional[str], source: str, where: Path,
 
 
 def read_stm32cube(root: Path) -> List[Declaration]:
-    out: Dict[str, Declaration] = {}
+    # One entry per copy: a tree carrying the F4 HAL in its own Drivers/ and again
+    # in each example board's (BTstack's ports) has several, of different releases.
+    out: Dict[tuple, Declaration] = {}
     for here, files in _walk(root, 6):
         notes = here / "Release_Notes.html" if "Release_Notes.html" in files else None
         # CMSIS device: the header macros first.
@@ -97,7 +106,7 @@ def read_stm32cube(root: Path) -> List[Declaration]:
                     version = f"{parts['MAIN']}.{parts['SUB1']}.{parts['SUB2']}"
                     fam = _family(family)
                     name = f"{fam}_cmsis_device"
-                    out.setdefault(name, _st_decl(
+                    out.setdefault((name, here), _st_decl(
                         name, version, header.relative_to(root).as_posix(), here,
                         f"{fam.upper().replace('XX', 'xx')} CMSIS device"))
                     break
@@ -119,7 +128,7 @@ def read_stm32cube(root: Path) -> List[Declaration]:
                         version += f"-rc{parts['RC']}"
                     fam = _family(family)
                     name = f"{fam}_hal_driver"
-                    out.setdefault(name, _st_decl(
+                    out.setdefault((name, here), _st_decl(
                         name, version, source.relative_to(root).as_posix(), here,
                         f"{fam.upper().replace('XX', 'xx')} HAL driver"))
                     break
@@ -138,14 +147,15 @@ def read_stm32cube(root: Path) -> List[Declaration]:
         version = newest
         if kind == "CMSIS":
             name = f"{fam}_cmsis_device"
-            if name in out:
+            if (name, here) in out:
                 continue                 # the header's macro already said it
             display = f"{label} CMSIS device"
         else:
             name = f"{fam}_hal_driver"
             display = f"{label} HAL driver"
-        out.setdefault(name, _st_decl(name, version,
-                                      notes.relative_to(root).as_posix(), here, display))
+        out.setdefault((name, here), _st_decl(name, version,
+                                              notes.relative_to(root).as_posix(), here,
+                                              display))
     return list(out.values())
 
 

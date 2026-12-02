@@ -250,6 +250,16 @@ def find_loose(root: Path, engine: MatchEngine, store: AnalysisStore,
     return out
 
 
+def _names_the_product(finding: Finding, directory: str) -> bool:
+    """A declaration naming the whole tree or a vendor SDK (LuatOS 26.04 at the scan
+    root, an ESP-IDF release) says which product or SDK this is. It accounts for none
+    of the files in particular: the third-party code the SDK bundles is still to be
+    found in them, so they are not held back from this pass."""
+    if not finding.rule_id.startswith("declared/"):
+        return False
+    return directory == "." or finding.rule_id.startswith("declared/vendor-sdk/")
+
+
 def _covered(root: Path, store: AnalysisStore, rels: Sequence[str],
              functions: Dict[str, Set[int]], findings: Sequence[Finding],
              signatures, enclosing: Optional[List[Finding]] = None) -> Set[str]:
@@ -277,6 +287,8 @@ def _covered(root: Path, store: AnalysisStore, rels: Sequence[str],
         mine = files_of[d]
         entry = signatures.get(f.rule_id)
         if entry is None:
+            if _names_the_product(f, d):
+                continue                     # says what the tree is, not which files
             covered.update(mine)             # no functions to tell its files apart
             continue
         hashes = entry[1].hash_set
