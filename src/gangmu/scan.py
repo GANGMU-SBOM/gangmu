@@ -395,7 +395,7 @@ BINARY_IMPORT_IDENTITY = 0.50    # an import is a run-time dependency, not code 
 BINARY_SIDECAR = 0.85       # a .deps.json is exact but a separate file, so it can be stale
 BINARY_FILE_NAME = 0.55     # the release in a library's file name (version only): the packager's choice, not the code's
 BINARY_ASSEMBLY = 0.50      # a .NET assembly named like a NuGet package; nobody confirmed it
-METADATA_METHODS = ("go-buildinfo", "cargo-auditable", "package-note")
+METADATA_METHODS = ("go-buildinfo", "cargo-auditable", "package-note", "esp-image")
 WEAK_DEPENDENCY_METHODS = ("imports", "dotnet-reference")   # needed at run time, release unknown
 
 
@@ -430,6 +430,11 @@ def _binary_summary(emb, version: Optional[str]) -> str:
                 "for; the version includes the distribution's revision and may carry fixes "
                 "backported from later upstream releases, so it is not compared with upstream "
                 "advisories as an upstream release")
+    if emb.method == "esp-image":
+        return (f"{emb.banner}; this is what the SDK states about itself in the firmware, "
+                "not a comparison with its code"
+                + ("" if version else "; it names a build between releases, so no release "
+                   "is asserted"))
     if emb.method in METADATA_METHODS:
         return (f"{emb.banner}: the toolchain recorded this dependency list in the binary, so it "
                 "is the version the build resolved" + (
