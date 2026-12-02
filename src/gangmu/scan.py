@@ -1096,9 +1096,14 @@ def _drop_nested_duplicates(findings: List[Finding]) -> List[Finding]:
                 continue
             if not is_ancestor(outer.directory, inner.directory):
                 continue
-            # Same component, one inside the other. Keep the stronger claim;
+            # Same component, one inside the other. A rule for one vendor's copy
+            # found away from where that copy lives gives way to one that is not:
+            # Zephyr's FatFs rule on ESP-IDF's components/fatfs, with the generic
+            # FatFs rule's finding in its src/. Otherwise keep the stronger claim;
             # on a tie keep the deeper one, which is the more specific path.
-            if inner.confidence > outer.confidence:
+            if outer.away != inner.away:
+                dropped.add(outer.directory if outer.away else inner.directory)
+            elif inner.confidence > outer.confidence:
                 dropped.add(outer.directory)
             elif outer.confidence > inner.confidence:
                 dropped.add(inner.directory)

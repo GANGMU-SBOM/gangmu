@@ -887,6 +887,7 @@ class MatchEngine:
             fork_url=rule.fork_url,
             evidence=evidence,
             path_match=path_match,
+            away=foreign,
             advisory_scope=rule.advisory_scope,
             content_hash=self._content_hash(directory, rule),
         )

@@ -491,3 +491,27 @@ def test_a_partial_version_definition_narrows_the_span_the_functions_give():
     assert _narrow_range(rule, "2.10.0~2.10.2", "2.10") is None      # nothing to narrow
     assert _narrow_range(rule, "2.10.2~2.11.1", "2.9") is None       # contradicts: not narrowed
     assert _narrow_range(rule, "2.11.1", "2.11") is None
+
+
+def test_a_vendor_rule_away_from_its_copy_gives_way_to_the_generic_rule():
+    # ESP-IDF's components/fatfs: Zephyr's FatFs rule matches the directory (with the
+    # version Espressif's manifest states, so it scores higher overall), the generic
+    # FatFs rule its src/. The Zephyr rule describes Zephyr's copy, not this one.
+    from gangmu.model import Finding
+    from gangmu.scan import _drop_nested_duplicates
+
+    outer = Finding(directory="components/fatfs", rule_id="zephyrproject/zephyr/fatfs",
+                    upstream_name="FatFs", version="R0.15", identity_confidence=0.92,
+                    version_confidence=0.95, away=True)
+    inner = Finding(directory="components/fatfs/src", rule_id="generic/fatfs",
+                    upstream_name="FatFs", version="0.15", identity_confidence=0.95,
+                    version_confidence=0.85)
+    kept = _drop_nested_duplicates([outer, inner])
+    assert [f.rule_id for f in kept] == ["generic/fatfs"]
+    # and the other way round
+    outer2 = Finding(directory="lib/fatfs", rule_id="generic/fatfs", upstream_name="FatFs",
+                     version="0.15", identity_confidence=0.6, version_confidence=0.6)
+    inner2 = Finding(directory="lib/fatfs/src", rule_id="zephyrproject/zephyr/fatfs",
+                     upstream_name="FatFs", version="R0.15", identity_confidence=0.95,
+                     version_confidence=0.95, away=True)
+    assert [f.rule_id for f in _drop_nested_duplicates([outer2, inner2])] == ["generic/fatfs"]

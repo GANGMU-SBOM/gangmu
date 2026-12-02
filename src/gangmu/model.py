@@ -96,6 +96,10 @@ class Finding:
     files among others in ``directory`` rather than being the directory. Empty
     when the whole directory is the component."""
 
+    away: bool = False
+    """Found by a rule describing one vendor's copy, outside the place that copy lives
+    (Zephyr's FatFs rule on ESP-IDF's FatFs): it names the upstream, not this copy."""
+
     path_match: int = 0
     """2 = the directory is where the rule says the component lives, 1 = only the
     directory name agrees, 0 = neither. Ranked above rule specificity: a narrow
