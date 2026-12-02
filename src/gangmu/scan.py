@@ -620,6 +620,22 @@ def _apply_declarations(root: Path, findings: List[Finding], rulebase: RuleBase,
             existing = _identified_inside(rel, decl, findings)
         if existing is not None and _same_component(existing, decl):
             existing.evidence.append(evidence)
+            if (decl.ecosystem in _VENDOR_MANIFESTS and decl.supplier
+                    and existing.vendor_patched and not existing.vendor_name):
+                existing.vendor_name = decl.supplier    # whose fork this copy is
+            if (decl.ecosystem in _VENDOR_MANIFESTS and not decl.manifest_only
+                    and existing.identity_confidence < MANIFEST_CORROBORATED):
+                # The code resembles the component only in part (Espressif's
+                # wpa_supplicant shares two thirds of its functions with hostap 2.10)
+                # and the vendor's own manifest for that directory names it: the
+                # two together are the component, not a resemblance.
+                existing.identity_confidence = MANIFEST_CORROBORATED
+                existing.evidence.append(Evidence(
+                    technique=Technique.OTHER, confidence=MANIFEST_CORROBORATED,
+                    summary=(f"a partial resemblance to {existing.upstream_name} is "
+                             f"corroborated by {decl.source}, the vendor's own "
+                             "manifest for this directory"),
+                    locator=decl.source))
             _take_dependencies(existing, decl)
             if decl.version_is_upstream and decl.version == existing.version:
                 # Two independent sources agree on the release.
@@ -766,8 +782,15 @@ def _spliced(cpe: Optional[str], version: Optional[str]) -> Optional[str]:
     return join_cpe(parts)
 
 
+# Manifests a chip vendor writes about the third-party code in its own SDK.
+_VENDOR_MANIFESTS = frozenset({"esp-idf-sbom"})
+MANIFEST_CORROBORATED = 0.80
+
+
 def _declaration_summary(decl: Declaration) -> str:
     what = decl.name + (f" {decl.version}" if decl.version else "")
+    if decl.ecosystem in _VENDOR_MANIFESTS and decl.description:
+        return decl.description
     if decl.ecosystem in ("renesas-fsp", "renesas-smc", "mcu-library", "vendor-tool",
                           "autosar", "rtos-platform") and decl.description:
         return decl.description
@@ -812,8 +835,23 @@ def _declaration_summary(decl: Declaration) -> str:
 def _same_component(finding: Finding, decl: Declaration) -> bool:
     if decl.ecosystem == "rt-thread":
         return True        # package names are RT-Thread's; the rule's identity wins
-    return _norm(finding.upstream_name) == _norm(decl.name) or \
-        _norm(finding.renamed_from or "") == _norm(decl.name)
+    if _norm(finding.upstream_name) == _norm(decl.name) or \
+            _norm(finding.renamed_from or "") == _norm(decl.name):
+        return True
+    if decl.cpe and finding.cpe and _cpe_product(decl.cpe) == _cpe_product(finding.cpe):
+        return True
+    if decl.ecosystem == "esp-idf-sbom":
+        # Espressif's names ("freertos", "Apache Mynewt Nimble", "openthread
+        # component") are the upstream's, give or take a word: one holds the other.
+        a, b = _norm(finding.upstream_name), _norm(decl.name)
+        short, long_ = sorted((a, b), key=len)
+        return len(short) >= 4 and short in long_
+    return False
+
+
+def _cpe_product(cpe: str) -> tuple:
+    parts = cpe.split(":")
+    return tuple(parts[3:5]) if len(parts) > 4 else ()
 
 
 def _rule_by_id(rulebase: RuleBase, rule_id: str) -> Optional[Rule]:

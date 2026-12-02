@@ -89,13 +89,14 @@ def read_build_ecosystems(root: Path) -> List[Declaration]:
     from .declared_autosar import read_automotive
     from .declared_renesas import read_renesas_fsp, read_smart_configurator
     from .declared_rootfs import read_rootfs_packages
+    from .declared_espidf import read_espidf_sbom
     root = Path(root).resolve()
     return (read_yocto(root) + read_platformio(root) + read_conan(root)
             + read_bazel(root) + read_dependency_files(root)
             + read_vendor_packages(root) + read_renesas_fsp(root)
             + read_smart_configurator(root) + read_mcu_libraries(root)
             + read_vendor_tools(root) + read_automotive(root)
-            + read_rootfs_packages(root))
+            + read_rootfs_packages(root) + read_espidf_sbom(root))
 
 
 # ------------------------------------------------------------------------ Yocto
