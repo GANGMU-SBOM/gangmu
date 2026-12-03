@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 from . import disasm
+from .espimage import idf_release, parse_esp_image
 from .carve import carve, mask
 from .binmeta import CARGO_SECTION, GoBuildInfo, cargo_auditable, go_buildinfo
 from .dotnet import is_framework, parse_dotnet, read_deps_json
@@ -511,6 +512,8 @@ def _analyze(blob: Binary, data: bytes, suffix: str, sidecar: Optional[Path],
         found = _banners(layer.data, elf, managed=pe is not None and pe.is_dotnet,
                          extra=banners)
         found += _anchored_versions(layer.data, found + blob.embedded)
+        if not layer.label and suffix == ".bin" and elf is None:
+            found += _esp_image(blob, layer.data)
         if not layer.label:
             found += _toolchain_lists(blob, layer.data, pe, elf)
             found += _package_metadata(layer.data, elf)
@@ -569,6 +572,39 @@ def _analyze(blob: Binary, data: bytes, suffix: str, sidecar: Optional[Path],
         out.append(child)
         _analyze(child, sub, item.suffix, None, string_signatures, function_prints,
                  depth + 1, out, banners)
+
+
+def _esp_image(blob: Binary, data: bytes) -> List[Embedded]:
+    """What an ESP-IDF (or ESP8266) application image's header and descriptor say."""
+    image = parse_esp_image(data)
+    if image is None:
+        return []
+    blob.arch = blob.arch or image.arch
+    if image.project or image.app_version:
+        blob.product = {k: v for k, v in (("name", image.project),
+                                          ("version", image.app_version),
+                                          ("chip", image.chip)) if v}
+    out: List[Embedded] = []
+    if image.idf_version:
+        release = idf_release(image.idf_version) or ""
+        out.append(Embedded(
+            name="esp-idf", display_name="ESP-IDF", version=release,
+            banner=(f"{image.chip or 'ESP'} application image; its descriptor "
+                    f"(esp_app_desc_t) says it was built with ESP-IDF {image.idf_version}"),
+            method="esp-image",
+            purl="pkg:github/espressif/esp-idf" + (f"@v{release}" if release else ""),
+            cpe=(f"cpe:2.3:a:espressif:esp-idf:{release}:*:*:*:*:*:*:*" if release
+                 else None)))
+    if image.sdk_version:
+        written = image.sdk_version.split("(", 1)[0]
+        out.append(Embedded(
+            name="esp8266-nonos-sdk", display_name="ESP8266 NONOS SDK", version=written,
+            banner=(f"ESP8266 application image; the SDK identifies itself as "
+                    f"{image.sdk_version}"),
+            method="esp-image",
+            purl=f"pkg:github/espressif/esp8266_nonos_sdk@{written}",
+            cpe=f"cpe:2.3:a:espressif:esp8266_nonos_sdk:{written}:*:*:*:*:*:*:*"))
+    return out
 
 
 def _resource_names(data: bytes) -> dict:

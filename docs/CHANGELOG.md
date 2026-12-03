@@ -2,6 +2,14 @@
 
 这里记录各版本新增的能力和当时的评测结果，按版本倒序。当前能力总览见 [README](../README.md)，各家国产生态的覆盖见 [CHINA.md](CHINA.md)。
 
+## 0.29.0
+* **第二轮盲测：** ESP-IDF v5.3.2（23 个子模块，按 git 标签核对）、PX4 v1.15.2（NuttX 及 20 多个子模块）、Tasmota 官方发布的 ESP32 和 ESP8266 固件。
+* **修复（0.28.0 引入的回退）：上层目录的匹配只因下层有零星片段就被丢掉。** 整个扫描 PX4 时，PX4 自己的代码只占树的八分之一（其余是 NuttX 等子模块），几个带许可证文件的驱动目录又单独匹配上 PX4 规则，于是根目录的 PX4 1.15.1~1.15.2 被丢掉，PX4 被拆成三十个碎片报告。现在只有下层结果占了上层匹配函数的 90% 以上（即它们本身就是那份拷贝）时，上层的匹配才去掉。
+* **新增：读取 ESP-IDF 自带的 SBOM 清单。** 乐鑫在每个第三方组件旁放了 `sbom.yml`（名称、版本、带 `{}` 版本占位的 CPE、供应方），在 `.gitmodules` 的子模块上写了 `sbom-version`、`sbom-cpe`、`sbom-supplier`、`sbom-cve-exclude-list`。以前只在规则已经认出该目录时用来补版本，规则认不出的就丢了；现在作为声明报告，能对上规则结果的作为证据附上。ESP-IDF 5.3.2 新报出 wpa_supplicant 2.10（`w1.fi:wpa_supplicant`）、newlib 4.3.0、argtable3 3.2.2、CMock。规则只部分匹配（乐鑫的 wpa_supplicant 与 hostap 2.10 有三分之二函数相同，以前只算“可能”）而厂商清单正好写明这个组件时，算作该组件，并以清单里的供应方标出是谁的分支。
+* **新增：读取 ESP32 系列和 ESP8266 的应用镜像。** ESP-IDF（以及基于它的 Arduino、PlatformIO）生成的 `.bin` 带有芯片 ROM 加载器读取的镜像头（芯片型号、各段加载地址）和应用描述符 `esp_app_desc_t`（构建所用的 ESP-IDF 版本、项目名和版本）。Tasmota 官方 ESP32 固件以前什么也读不出，现在报告 ESP-IDF 5.5.5（NVD 的 CPE `espressif:esp-idf`）和芯片；ESP8266 镜像按 `system_get_sdk_version()` 的字符串报告 NONOS SDK（如 `2.2.2-dev(38a443e)`，CPE `espressif:esp8266_nonos_sdk`）。
+* **修复：某厂商拷贝的规则在别处匹配时，让位给同一组件的通用规则。** ESP-IDF 的 FatFs 以前被标成 Zephyr 的 FatFs（Zephyr 规则匹配了 `components/fatfs`，通用规则匹配了里面的 `src/`），现在按通用规则报告，供应方为 ChaN。
+* **评测：** gangmu-bench 召回率 100%（262/262）、精确率 100%（报告 342 个组件，0 误报），版本完全正确 90.5%，与 0.28.0 持平。
+
 ## 0.28.0
 * **盲测：** 用三棵从没用于调参的真实代码树检查引擎：MicroPython v1.24.1（22 个子模块，按 git 标签核对版本）、合宙 LuatOS、Tasmota（121 个 Arduino 库，按库清单核对）。下面的修复都来自这次盲测。
 * **修复：树根上的产品或 SDK 声明不再挡住散落文件的检测。** 以前 `LuatOS 26.04` 这类声明会把整棵树当成已识别，树里不在独立目录的第三方库全部漏掉；现在 LuatOS 找回 Lua 5.3.6。

@@ -54,12 +54,18 @@ def relocate(root: Path, engine: MatchEngine, store: Optional[AnalysisStore],
         if spread is None:
             out.append(finding)        # the directory is the copy, or too little to tell
             continue
-        if _claimed_below(rule.id, finding.directory, claimed):
-            # Found by its own directory below: this claim only encloses it. Kept, it
-            # could outrank that finding (a partial copy scores lower than a loose
-            # resemblance over the whole tree) and take the place of it.
-            continue
         total, per_dir = spread
+        below = _claims_below(rule.id, finding.directory, claimed)
+        if below and sum(per_dir.get(d, 0) for d in below) >= HOME_SHARE * total:
+            # Found by its own directory below, which holds the copy: this claim only
+            # encloses it. Kept, it could outrank that finding (a partial copy scores
+            # lower than a loose resemblance over the whole tree) and take its place.
+            # Claims below that hold only part of what matched here (PX4's driver
+            # directories, under a PX4 checkout) are fragments of this copy instead.
+            continue
+        if below:
+            out.append(finding)
+            continue
         homes = [d for d, n in per_dir.items() if n >= HOME_SHARE * total]
         moved = (_identify_at(root, engine, rule, max(homes, key=lambda d: d.count("/")),
                               finding) if homes else None)
@@ -71,14 +77,17 @@ def relocate(root: Path, engine: MatchEngine, store: Optional[AnalysisStore],
     return out
 
 
-def _claimed_below(rule_id: str, start: str, claimed) -> bool:
-    """Has the copy already been found somewhere under *start*?"""
+def _claims_below(rule_id: str, start: str, claimed) -> List[str]:
+    """The outermost directories under *start* the same rule was found at."""
     start = start.strip("/")
-    for rid, directory in claimed:
-        d = directory.strip("/")
-        if rid == rule_id and d != start and (start in ("", ".") or d.startswith(start + "/")):
-            return True
-    return False
+    found = sorted({d.strip("/") for rid, d in claimed
+                    if rid == rule_id and d.strip("/") != start
+                    and (start in ("", ".") or d.strip("/").startswith(start + "/"))})
+    outer: List[str] = []
+    for d in found:
+        if not any(d.startswith(o + "/") for o in outer):
+            outer.append(d)
+    return outer
 
 
 def _movable(finding: Finding, rule: Rule) -> bool:
